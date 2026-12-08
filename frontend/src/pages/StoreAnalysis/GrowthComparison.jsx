@@ -997,7 +997,11 @@ const GrowthComparison = () => {
 
     const currentStoreName = isStoreAdmin 
       ? (branches[0] ? displayBranchName(branches[0].workingBranch) : "STORE ADMIN") 
-      : (selectedStore === "All" ? "ALL STORES" : selectedStore);
+      : (selectedStores.includes("All") || selectedStores.length === 0
+          ? "ALL STORES"
+          : selectedStores.length === 1
+            ? selectedStores[0]
+            : `${selectedStores.length} STORES`);
     const sanitizedStoreName = String(currentStoreName).toUpperCase().replace(/[/\\?%*:|"<>]/g, '').trim();
 
     let dateStr = '';
@@ -1012,14 +1016,16 @@ const GrowthComparison = () => {
 
     const fileName = `${sanitizedStoreName} - GROWTH COMPARISON REPORT - ${dateStr}`.trim() + '.csv';
 
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const blob = new Blob(["\ufeff" + csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
-    link.setAttribute("href", url);
-    link.setAttribute("download", fileName);
+    link.href = url;
+    link.download = fileName;
+    link.style.display = "none";
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const scaleLabel = activeTab === "MTD" ? "MTD" : (activeTab === "WTD" ? "WTD" : "CUSTOM");
@@ -1307,8 +1313,9 @@ const GrowthComparison = () => {
 
           {/* Export Button */}
           <button 
+            type="button"
             onClick={handleExportCSV}
-            className="flex items-center gap-2 bg-[#eaecf0] hover:bg-gray-200 text-gray-700 font-bold px-4 py-2 rounded-xl text-xs transition-colors self-start sm:self-auto cursor-pointer"
+            className="flex items-center gap-2 bg-[#eaecf0] hover:bg-gray-200 active:bg-gray-300 text-gray-700 font-bold px-4 py-2 rounded-xl text-xs transition-colors self-start sm:self-auto cursor-pointer touch-manipulation"
           >
             <FiDownload size={14} /> Export
           </button>
