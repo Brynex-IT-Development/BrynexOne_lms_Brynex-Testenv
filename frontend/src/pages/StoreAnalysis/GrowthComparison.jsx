@@ -144,6 +144,17 @@ const getLocalDateString = (date) => {
   return `${year}-${month}-${day}`;
 };
 
+const isWalkinCreatedInRange = (dateVal, startStr, endStr) => {
+  if (!dateVal) return false;
+  const d = new Date(dateVal);
+  if (isNaN(d.getTime())) return false;
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  const ymd = `${year}-${month}-${day}`;
+  return ymd >= startStr && ymd <= endStr;
+};
+
 const CURRENT_MONTH_LONG = new Date().toLocaleString("en-US", { month: "long" });
 const CURRENT_MONTH_SHORT = new Date().toLocaleString("en-US", { month: "short" });
 const CURRENT_YEAR = new Date().getFullYear();
@@ -773,19 +784,27 @@ const GrowthComparison = () => {
         const tyWalkMap = {};
         const lyWalkMap = {};
 
+        const isStoreMatch = (w, branchObj, fmtName) => {
+          if (!w) return false;
+          if (branchObj?._id && (w.storeId === branchObj._id || String(w.storeId) === String(branchObj._id))) return true;
+          if (branchObj?.workingBranch && (w.store === branchObj.workingBranch || normalizeForMatch(w.store) === normalizeForMatch(branchObj.workingBranch))) return true;
+          if (fmtName && (formatStoreDisplayName(w.store) === fmtName || normalizeForMatch(w.store) === normalizeForMatch(fmtName))) return true;
+          return false;
+        };
+
         branchList.forEach((b) => {
           const rawName = b.workingBranch;
           const fmtName = formatStoreDisplayName(rawName);
 
-          const tyCount = tyWalkinList.filter((w) => {
-            const wFmt = formatStoreDisplayName(w.store);
-            return wFmt === fmtName || norm(w.store) === norm(rawName);
-          }).length;
+          const tyCount = tyWalkinList.filter((w) =>
+            isStoreMatch(w, b, fmtName) &&
+            isWalkinCreatedInRange(w.createdAt, tyStart, tyEnd)
+          ).length;
 
-          let lyCount = lyWalkinList.filter((w) => {
-            const wFmt = formatStoreDisplayName(w.store);
-            return wFmt === fmtName || norm(w.store) === norm(rawName);
-          }).length;
+          let lyCount = lyWalkinList.filter((w) =>
+            isStoreMatch(w, b, fmtName) &&
+            isWalkinCreatedInRange(w.createdAt, lyStart, lyEnd)
+          ).length;
 
           const hCount = getHardcodedWalkin(rawName, lyStart, lyEnd);
           if (hCount !== undefined && hCount !== null) {
