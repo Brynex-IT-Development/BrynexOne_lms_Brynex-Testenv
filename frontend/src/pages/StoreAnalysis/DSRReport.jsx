@@ -3852,7 +3852,7 @@ const DSRReport = () => {
     };
 
     // Real API Data calculations (no mock fallback!)
-    if (isAdminOrSuperAdmin || isClusterAdmin) {
+    if (!isStoreAdmin) {
       if (selectedStore === "All") {
         // Show store-level summary (Dappr Squad branch is skipped — its data is merged into store rows)
         return branches.map((b) => {
