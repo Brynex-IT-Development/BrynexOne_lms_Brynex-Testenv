@@ -918,7 +918,7 @@ const WalkinCount = () => {
             </div>
 
             {/* Main Content Area */}
-            <div className="md:ml-[120px] transition-all duration-300 w-full max-w-[100vw] overflow-x-hidden" style={{ boxSizing: "border-box", paddingTop: "24px", paddingLeft: "12px", paddingRight: "12px", paddingBottom: "40px" }}>
+            <div className="ml-0 md:ml-[120px] transition-all duration-300 px-3 sm:px-6 pt-6 pb-10 overflow-x-hidden" style={{ boxSizing: "border-box" }}>
 
                 {/* Header */}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
