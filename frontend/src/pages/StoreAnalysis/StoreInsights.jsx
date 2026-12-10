@@ -4248,11 +4248,13 @@ const StoreInsights = () => {
       }
 
       // 4. Walkins
+      const fmtBranchName = formatStoreDisplayName(bObj?.workingBranch || name);
       const isStoreMatch = (w, branchObj) => {
         if (!w) return false;
         if (branchObj?._id && (w.storeId === branchObj._id || String(w.storeId) === String(branchObj._id))) return true;
         if (branchObj?.workingBranch && (w.store === branchObj.workingBranch || normalizeForMatch(w.store) === normalizeForMatch(branchObj.workingBranch))) return true;
         if (name && normalizeForMatch(w.store) === normalizeForMatch(name)) return true;
+        if (fmtBranchName && w.store && formatStoreDisplayName(w.store) === fmtBranchName) return true;
         return false;
       };
 
@@ -4773,8 +4775,9 @@ const StoreInsights = () => {
       });
 
       // Filter walkins for this store
+      const singleBranchFmt = formatStoreDisplayName(singleBranch?.workingBranch || "");
       const storeWalkins = walkins.filter(w => 
-        (w.storeId === singleBranch?._id || String(w.storeId) === String(singleBranch?._id) || w.store === singleBranch?.workingBranch || (w.store && singleBranch?.workingBranch && normalizeForMatch(w.store) === normalizeForMatch(singleBranch.workingBranch))) && 
+        (w.storeId === singleBranch?._id || String(w.storeId) === String(singleBranch?._id) || w.store === singleBranch?.workingBranch || (w.store && singleBranch?.workingBranch && normalizeForMatch(w.store) === normalizeForMatch(singleBranch.workingBranch)) || (w.store && singleBranchFmt && formatStoreDisplayName(w.store) === singleBranchFmt)) && 
         isWalkinCreatedInRange(w.createdAt, periodStart, periodEnd)
       );
 
@@ -4992,8 +4995,9 @@ const StoreInsights = () => {
       const abv = bills > 0 ? Math.round(value / bills) : 0;
 
       const bObj = branches.find(br => (br._id && String(br._id) === String(b?._id)) || normalizeForMatch(br.workingBranch) === normalizeForMatch(name));
+      const bObjFmt = formatStoreDisplayName(bObj?.workingBranch || name);
       const storeWalkins = walkins.filter(w => 
-        (w.storeId === bObj?._id || String(w.storeId) === String(bObj?._id) || w.store === bObj?.workingBranch || (w.store && bObj?.workingBranch && normalizeForMatch(w.store) === normalizeForMatch(bObj.workingBranch)) || normalizeForMatch(w.store) === normalizeForMatch(name)) && 
+        (w.storeId === bObj?._id || String(w.storeId) === String(bObj?._id) || w.store === bObj?.workingBranch || (w.store && bObj?.workingBranch && normalizeForMatch(w.store) === normalizeForMatch(bObj.workingBranch)) || normalizeForMatch(w.store) === normalizeForMatch(name) || (w.store && bObjFmt && formatStoreDisplayName(w.store) === bObjFmt)) && 
         isWalkinCreatedInRange(w.createdAt, periodStart, periodEnd)
       ).length;
       const conversion = storeWalkins > 0 ? Math.round((bills / storeWalkins) * 100) : 0;
