@@ -426,6 +426,104 @@ const BRANCH_LOCATION_MAPPING = {
   "dappr squad": "25", "crsrootments": "25"
 };
 
+// Dappr Squad (loc 25) bookingBy -> target store locId mapping (matches DSRReport.jsx)
+const DAPPR_SQUAD_STORE_MAPPING = {
+  // G-Edappally (loc 3)
+  "sg.edappally": "3",
+  "sg.edapally": "3",
+  "sg.edappaly": "3",
+  // G-Perumbavoor (loc 10)
+  "sg.perumbavoor": "10",
+  "sg.perumbavur": "10",
+  // G-Thrissur (loc 11)
+  "sg.thrissur": "11",
+  "sg.tsr": "11",
+  // G-Chavakkad (loc 12)
+  "sg.chavakkad": "12",
+  "sg.chavakad": "12",
+  // G-Calicut (loc 13)
+  "sg.calicut": "13",
+  "sg.kozhikode": "13",
+  // G-Vadakara (loc 14)
+  "sg.vadakara": "14",
+  // G-Edappal (loc 15)
+  "sg.edappal": "15",
+  // G-Perinthalmanna (loc 16)
+  "sg.perinthalmanna": "16",
+  "sg.perinthalmana": "16",
+  "sg.pma": "16",
+  // G-Kottakkal (loc 17)
+  "sg.kottakkal": "17",
+  "sg.kottakal": "17",
+  "sg.ktk": "17",
+  // G-Manjeri (loc 18)
+  "sg.manjeri": "18",
+  "sg.manjery": "18",
+  // G-Palakkad (loc 19)
+  "sg.palakkad": "19",
+  "sg.palakad": "19",
+  "sg.pkd": "19",
+  // G-Kalpetta (loc 20)
+  "sg.kalpetta": "20",
+  "sg.kalpeta": "20",
+  // G-Kannur (loc 21)
+  "sg.kannur": "21",
+  "sg.knr": "21",
+  // G-Trivandrum (loc 5)
+  "sg.trivandrum": "5",
+  "sg.tvm": "5",
+  "sg.trivandum": "5",
+  "sg.trivandurm": "5",
+  "sg.thiruvananthapuram": "5",
+  "sg.tvpm": "5",
+  // G-Kottayam (loc 9)
+  "sg.kottayam": "9",
+  "sg.ktm": "9",
+  // G-MG Road (loc 23)
+  "sg.mg road": "23",
+  "sg.mgroad": "23",
+  "sg.mg.road": "23",
+  "sg.mgrd": "23",
+  // Z-Edapally1 (loc 1)
+  "sg.edapally1": "1",
+};
+
+const DAPPR_SQUAD_ABBREV_MAP = {
+  "tvm": "5", "tvpm": "5", "trivandum": "5", "trivandurm": "5",
+  "tsr": "11", "pkd": "19", "ktk": "17", "ktm": "9",
+  "knr": "21", "pma": "16", "mgroad": "23", "mgrd": "23",
+};
+
+function getDapprSquadTargetLocId(item) {
+  const raw = String(item?.bookingBy || "").trim().toLowerCase();
+  if (!raw) return null;
+
+  // 1. Direct exact match
+  if (DAPPR_SQUAD_STORE_MAPPING[raw]) return DAPPR_SQUAD_STORE_MAPPING[raw];
+
+  // 2. Normalize: strip all non-alphanumeric, re-insert dot after "sg"
+  const alphaOnly = raw.replace(/[^a-z0-9]/g, "");
+  if (alphaOnly.startsWith("sg")) {
+    const dotted = "sg." + alphaOnly.slice(2);
+    if (DAPPR_SQUAD_STORE_MAPPING[dotted]) return DAPPR_SQUAD_STORE_MAPPING[dotted];
+    // 3. Abbreviation expansion
+    const code = alphaOnly.slice(2);
+    if (DAPPR_SQUAD_ABBREV_MAP[code]) return DAPPR_SQUAD_ABBREV_MAP[code];
+  }
+
+  return null;
+}
+
+// Get all Dappr Squad entries from loc 25 that belong to a given store locId
+function getDapprSquadDataForStore(locId, dapprList) {
+  return dapprList.filter(item => getDapprSquadTargetLocId(item) === locId);
+}
+
+// Get any Dappr Squad entries not matched to any store (absorbed by G.MG Road loc 23)
+function getUnmappedDapprSquadData(dapprList) {
+  return dapprList.filter(item => !getDapprSquadTargetLocId(item));
+}
+
 // Fuzzy stripped lookup (strips all non-alphanumeric) — matches StoreInsights
 const BRANCH_LOCATION_MAPPING_FUZZY = (() => {
   const fuzzy = {};
@@ -517,6 +615,7 @@ const GrowthComparison = () => {
   const [isClusterDropdownOpen, setIsClusterDropdownOpen] = useState(false);
   const [selectedStores, setSelectedStores] = useState(["All"]);
   const [isStoreDropdownOpen, setIsStoreDropdownOpen] = useState(false);
+  const [isConsolidated, setIsConsolidated] = useState(false);
 
   const clusterDropdownRef = useRef(null);
   const storeDropdownRef = useRef(null);
@@ -834,8 +933,9 @@ const GrowthComparison = () => {
   }, [activeTab, customStartDate, customEndDate, storeWeekRanges, branches.length]);
 
   const formatIndianNumber = (num) => {
-    const isNegative = num < 0;
-    const absNum = Math.abs(num);
+    const rounded = Math.round(Number(num) || 0);
+    const isNegative = rounded < 0;
+    const absNum = Math.abs(rounded);
     const str = absNum.toString();
     let lastThree = str.substring(str.length - 3);
     const otherNumbers = str.substring(0, str.length - 3);
@@ -848,19 +948,25 @@ const GrowthComparison = () => {
 
   const storeOptions = useMemo(() => {
     let list = branches;
+    if (isConsolidated) {
+      list = list.filter(b => getBranchLocationId(b.workingBranch) !== "25");
+    }
     if (selectedClusters.length > 0 && !selectedClusters.includes("All")) {
-      list = branches.filter(b => {
+      list = list.filter(b => {
         const cluster = getClusterForStore(b.workingBranch || b.name);
         return selectedClusters.includes(cluster);
       });
     }
     return list.map(b => displayBranchName(b.workingBranch)).filter(Boolean).sort(sortStoresGThenZ);
-  }, [branches, selectedClusters]);
+  }, [branches, selectedClusters, isConsolidated]);
 
   const filteredRows = useMemo(() => {
     let targetBranches = branches;
+    if (isConsolidated) {
+      targetBranches = targetBranches.filter(b => getBranchLocationId(b.workingBranch) !== "25");
+    }
     if (selectedClusters.length > 0 && !selectedClusters.includes("All")) {
-      targetBranches = branches.filter(b => {
+      targetBranches = targetBranches.filter(b => {
         const cluster = getClusterForStore(b.workingBranch || b.name);
         return selectedClusters.includes(cluster);
       });
@@ -870,6 +976,9 @@ const GrowthComparison = () => {
       targetBranches = targetBranches.filter(b => selectedStores.includes(displayBranchName(b.workingBranch)));
     }
 
+    const tyDapprList = isConsolidated && Array.isArray(tyPerformance["25"]) ? tyPerformance["25"] : [];
+    const lyDapprList = isConsolidated && Array.isArray(lyPerformance["25"]) ? lyPerformance["25"] : [];
+
     const activeList = targetBranches.map((b, index) => {
       const name = displayBranchName(b.workingBranch);
       const locId = getBranchLocationId(b.workingBranch);
@@ -878,13 +987,25 @@ const GrowthComparison = () => {
       const tyWalk = tyWalkinCounts[b.workingBranch] || 0;
       const lyWalk = lyWalkinCounts[b.workingBranch] || 0;
 
-      const tyLocList = Array.isArray(tyPerformance[locId]) ? tyPerformance[locId] : [];
-      const lyLocList = Array.isArray(lyPerformance[locId]) ? lyPerformance[locId] : [];
+      const baseTyLocList = Array.isArray(tyPerformance[locId]) ? tyPerformance[locId] : [];
+      const baseLyLocList = Array.isArray(lyPerformance[locId]) ? lyPerformance[locId] : [];
+
+      let tyLocList = baseTyLocList;
+      let lyLocList = baseLyLocList;
+
+      if (isConsolidated && locId) {
+        const tyDapprForStore = getDapprSquadDataForStore(locId, tyDapprList);
+        const lyDapprForStore = getDapprSquadDataForStore(locId, lyDapprList);
+        const tyUnmappedDappr = locId === "23" ? getUnmappedDapprSquadData(tyDapprList) : [];
+        const lyUnmappedDappr = locId === "23" ? getUnmappedDapprSquadData(lyDapprList) : [];
+        tyLocList = [...baseTyLocList, ...tyDapprForStore, ...tyUnmappedDappr];
+        lyLocList = [...baseLyLocList, ...lyDapprForStore, ...lyUnmappedDappr];
+      }
 
       // API property mapping from GetPerformanceStaffReportWithCancel:
       // totalValue = Sales Value (Rupees), total_Number_Of_Bill = Bill Count, totalQuantity = Qty
-      const tyVal = tyLocList.reduce((sum, item) => sum + (item.totalValue || 0), 0);
-      const lyVal = lyLocList.reduce((sum, item) => sum + (item.totalValue || 0), 0);
+      const tyVal = Math.round(tyLocList.reduce((sum, item) => sum + (item.totalValue || 0), 0));
+      const lyVal = Math.round(lyLocList.reduce((sum, item) => sum + (item.totalValue || 0), 0));
       const tyBill = tyLocList.reduce((sum, item) => sum + (item.total_Number_Of_Bill || 0), 0);
       const lyBill = lyLocList.reduce((sum, item) => sum + (item.total_Number_Of_Bill || 0), 0);
       const tyQty = tyLocList.reduce((sum, item) => sum + (item.totalQuantity || 0), 0);
@@ -907,10 +1028,10 @@ const GrowthComparison = () => {
     return activeList.sort(sortStoresGThenZ).filter((row) =>
       row.name.toLowerCase().includes(searchQuery.toLowerCase())
     );
-  }, [branches, selectedClusters, selectedStores, clusters, tyWalkinCounts, lyWalkinCounts, tyPerformance, lyPerformance, searchQuery, activeTab, customStartDate, customEndDate, storeWeekRanges]);
+  }, [branches, selectedClusters, selectedStores, clusters, tyWalkinCounts, lyWalkinCounts, tyPerformance, lyPerformance, searchQuery, activeTab, customStartDate, customEndDate, storeWeekRanges, isConsolidated]);
 
-  // Reset to page 1 when search, cluster, store, or tab changes
-  useEffect(() => { setCurrentPage(1); }, [searchQuery, selectedClusters, selectedStores, activeTab]);
+  // Reset to page 1 when search, cluster, store, tab, or consolidated mode changes
+  useEffect(() => { setCurrentPage(1); }, [searchQuery, selectedClusters, selectedStores, activeTab, isConsolidated]);
 
   const totalPages = Math.max(1, Math.ceil(filteredRows.length / STORES_PER_PAGE));
   const paginatedRows = filteredRows.slice((currentPage - 1) * STORES_PER_PAGE, currentPage * STORES_PER_PAGE);
@@ -1322,6 +1443,34 @@ const GrowthComparison = () => {
                 )}
               </div>
             )}
+
+            {/* Consolidated Toggle Button (merges Dapper Squad into respective stores) */}
+            <button
+              type="button"
+              onClick={() => {
+                const next = !isConsolidated;
+                setIsConsolidated(next);
+                if (next && !selectedStores.includes("All")) {
+                  const cleaned = selectedStores.filter(
+                    (s) => !s.toLowerCase().includes("dapper") && !s.toLowerCase().includes("dappr")
+                  );
+                  setSelectedStores(cleaned.length === 0 ? ["All"] : cleaned);
+                }
+              }}
+              className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all cursor-pointer border shadow-sm ${
+                isConsolidated
+                  ? "bg-[#18181b] text-white border-[#18181b]"
+                  : "bg-white text-gray-700 border-gray-200 hover:bg-gray-50"
+              }`}
+              title="Merge Dapper Squad into respective stores"
+            >
+              <span
+                className={`inline-block w-2 h-2 rounded-full transition-colors ${
+                  isConsolidated ? "bg-emerald-400" : "bg-gray-300"
+                }`}
+              />
+              Consolidated
+            </button>
           </div>
 
           {/* Export Button */}
