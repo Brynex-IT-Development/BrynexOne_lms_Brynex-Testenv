@@ -442,6 +442,34 @@ function isStoreOrBranchName(name, branchesList = []) {
 
 function isEmployeeInStore(emp, targetStoreName, branchObj, branchesList = []) {
   if (!emp) return false;
+
+  // Exclude inactive, resigned, or unapproved employees
+  if (
+    String(emp.status || "").toLowerCase() === "inactive" ||
+    emp.isActive === false ||
+    emp.isResigned === true ||
+    emp.registrationStatus === "declined" ||
+    emp.registrationStatus === "pending"
+  ) {
+    return false;
+  }
+
+  // Exclude office / HQ / multi-store admin roles from store-level employee lists
+  const nonStoreRoles = [
+    "super_admin",
+    "admin",
+    "hr_admin",
+    "office_admin",
+    "process_control_manager",
+    "cluster_admin",
+    "warehouse_admin",
+    "telecaller",
+    "it_admin"
+  ];
+  if (emp.role && nonStoreRoles.includes(String(emp.role).toLowerCase())) {
+    return false;
+  }
+
   const storeDisplay = targetStoreName || (branchObj ? displayBranchName(branchObj.workingBranch) : "");
   if (!storeDisplay || storeDisplay === "All" || storeDisplay === "All Stores") return true;
 
@@ -452,9 +480,19 @@ function isEmployeeInStore(emp, targetStoreName, branchObj, branchesList = []) {
   const empBranch = emp.workingBranch || emp.department || emp.branch || emp.store || "";
   if (!empBranch) return false;
 
+  // Exclude office / production / warehouse / multi-branch comma-separated strings
+  const empBranchLower = String(empBranch).trim().toLowerCase();
+  if (
+    empBranchLower.includes(",") ||
+    ["office", "production", "warehouse"].includes(empBranchLower) ||
+    /\boffice\b|\bproduction\b|\bwarehouse\b/i.test(empBranchLower)
+  ) {
+    return false;
+  }
+
   if (displayBranchName(empBranch) === storeDisplay) return true;
   if (normalizeForMatch(empBranch) === targetNorm || (targetWbNorm && normalizeForMatch(empBranch) === targetWbNorm)) return true;
-  if (targetLocCode && (emp.locCode === targetLocCode || getBranchLocCode(empBranch, branchesList) === targetLocCode)) return true;
+  if (targetLocCode && ((typeof emp.locCode === "string" && emp.locCode === targetLocCode) || getBranchLocCode(empBranch, branchesList) === targetLocCode)) return true;
 
   const isZ = /^z[.\-\s]/i.test(storeDisplay) || /zorucci/i.test(storeDisplay) || (branchObj && /^z/i.test(branchObj.workingBranch));
   const isG = /^(?:g|sg)[.\-\s]/i.test(storeDisplay) || /suitor/i.test(storeDisplay) || /\bsg\b/i.test(storeDisplay) || (branchObj && (/^(?:g|sg)/i.test(branchObj.workingBranch) || /suitor/i.test(branchObj.workingBranch)));
@@ -3504,7 +3542,7 @@ const DSRReport = () => {
     }) => {
       const staffMap = new Map();
 
-      const getOrCreateStaffEntry = (empCode, rawName) => {
+      const getOrCreateStaffEntry = (empCode, rawName, allowCreate = true) => {
         let normCode = normalizeEmpCode(empCode);
         const rentalName = rawName ? String(rawName).trim() : "";
         const canonName = rentalName ? getCanonicalStaffName(rentalName) : "";
@@ -3543,6 +3581,7 @@ const DSRReport = () => {
           : (rentalName || canonName || "Unassigned");
 
         if (!entry) {
+          if (!allowCreate) return null;
           entry = {
             empCodes: normCode ? [normCode] : [],
             displayName: officialName,
@@ -3572,24 +3611,60 @@ const DSRReport = () => {
         return entry;
       };
 
+      // Calculate Date Ranges for Walk-ins BEFORE processing walk-ins so out-of-range walk-ins never seed zombie staff rows
+      let storePeriodStart = todayStr;
+      let storePeriodEnd = todayStr;
+      if (activeTab === "WTD") {
+        const wtdRange = getStoreWTDDateRange(storeName);
+        storePeriodStart = wtdRange.start;
+        storePeriodEnd = wtdRange.end;
+      } else if (activeTab === "MTD") {
+        const today = new Date();
+        storePeriodStart = getLocalDateString(new Date(today.getFullYear(), today.getMonth(), 1));
+        storePeriodEnd = todayStr;
+      } else if (activeTab === "Custom") {
+        storePeriodStart = customStartDate || todayStr;
+        storePeriodEnd = customEndDate || todayStr;
+      }
+      const ftdTargetDate = (activeTab === "Custom" && (appliedEndDate || customEndDate)) ? (appliedEndDate || customEndDate) : todayStr;
+
+      // Helper: check if an employee is known in LMS to belong to ANOTHER store, office/HQ, or be inactive/resigned
+      const isKnownExternalOrRemovedStaff = (empCode, rawName) => {
+        const normCode = normalizeEmpCode(empCode);
+        const normName = normalizeForMatch(rawName);
+        if (!normCode && !normName) return false;
+        const matchedSysEmps = systemEmployees.filter(e => {
+          const eCode = normalizeEmpCode(e.EmpId || e.empID || e.employeeId || e.empCode);
+          const eName = normalizeForMatch(e.name || e.username || "");
+          if (normCode && eCode && normCode === eCode) return true;
+          if (normName && eName && normName === eName) return true;
+          return false;
+        });
+        if (matchedSysEmps.length === 0) return false;
+        // If LMS has records for this person, allow them ONLY if at least one active record belongs to this store
+        return !matchedSysEmps.some(e => isEmployeeInStore(e, storeName, selectedBranch, branches));
+      };
+
       const locCode = selectedBranch?.locCode || getBranchLocCode(selectedBranch?.workingBranch, branches);
       
-      // 0. Seed all staff members belonging to this store
+      // 0. Seed all active staff members belonging to this store
       systemEmployees.forEach(e => {
         if (isEmployeeInStore(e, storeName, selectedBranch, branches)) {
            const rawName = e.name || e.username || (e.firstName && e.lastName ? `${e.firstName} ${e.lastName}` : '');
            const empCode = e.EmpId || e.empID || e.employeeId || e.empCode;
            if ((rawName || empCode) && !isStoreOrBranchName(rawName, branches)) {
-             getOrCreateStaffEntry(empCode, rawName);
+             getOrCreateStaffEntry(empCode, rawName, true);
            }
         }
       });
 
-      // 1. Process Rental POS items (FTD + Period)
+      // 1. Process Rental POS items (FTD + Period) — match into seeded store staff, or create only if active in this period & not an office/other-store/removed employee
       [...locFtdList, ...locPeriodList].forEach(x => {
         if (x && (x.bookingBy || x.empCode)) {
+          const hasActivity = (x.total_Number_Of_Bill || 0) > 0 || (x.totalValue || 0) > 0 || (x.totalQuantity || 0) > 0;
           const rentalCode = normalizeEmpCode(x.empCode) || systemEmpNameToCodeMap.get(getCanonicalStaffName(x.bookingBy).toLowerCase()) || systemEmpNameToCodeMap.get(normalizeForMatch(x.bookingBy)) || "";
-          getOrCreateStaffEntry(rentalCode, x.bookingBy);
+          const allowCreate = hasActivity && !isKnownExternalOrRemovedStaff(rentalCode, x.bookingBy);
+          getOrCreateStaffEntry(rentalCode, x.bookingBy, allowCreate);
         }
       });
 
@@ -3607,18 +3682,24 @@ const DSRReport = () => {
           if (seenSalesStaff.has(dedupeKey)) return;
           seenSalesStaff.add(dedupeKey);
 
-          getOrCreateStaffEntry(salesCode, rawName);
+          const hasActivity = (item.bills || 0) > 0 || (item.value || 0) > 0 || (item.qty || 0) > 0;
+          const allowCreate = hasActivity && !isKnownExternalOrRemovedStaff(salesCode, rawName);
+          getOrCreateStaffEntry(salesCode, rawName, allowCreate);
         });
       }
 
-      // 3. Process Walk-ins for this store
+      // 3. Process Walk-ins for this store (filtered to active period / FTD so historical walk-ins never seed removed staff)
       const storeWalkins = walkins.filter(w => {
         return String(w.storeId || '') === String(selectedBranch?._id || '') ||
                locationKey(w.store) === storeKeyVal ||
                normalizeForMatch(w.store) === normalizeForMatch(storeName);
       });
+      const activePeriodWalkins = storeWalkins.filter(w =>
+        isWalkinCreatedInRange(w.createdAt, storePeriodStart, storePeriodEnd) ||
+        isWalkinCreatedInRange(w.createdAt, ftdTargetDate, ftdTargetDate)
+      );
 
-      storeWalkins.forEach(w => {
+      activePeriodWalkins.forEach(w => {
         const wCodes = extractWalkinEmpCodes(w, systemEmpNameToCodeMap);
         const wStaff = w.staff || w.staffName || (typeof w.createdBy === 'string' ? w.createdBy : w.createdBy?.name) || w.managerName || '';
 
@@ -3662,18 +3743,20 @@ const DSRReport = () => {
 
         if (!entry) {
           const canonW = wStaff ? getCanonicalStaffName(wStaff) : "Unassigned";
-          const resolvedCode = wCodes[0] || 
-                               systemEmpNameToCodeMap.get(canonW.toLowerCase()) || 
+          const resolvedCode = wCodes[0] ||
+                               systemEmpNameToCodeMap.get(canonW.toLowerCase()) ||
                                systemEmpNameToCodeMap.get(normalizeForMatch(wStaff || "")) || "";
-          const official = (resolvedCode && systemEmpCodeToNameMap.get(resolvedCode)) ? systemEmpCodeToNameMap.get(resolvedCode) : (wStaff || canonW);
-          entry = {
-            empCodes: resolvedCode ? [resolvedCode] : wCodes,
-            displayName: official,
-            rentalNames: [],
-            siteNames: wStaff ? [wStaff] : []
-          };
-          const key = resolvedCode || canonW.toLowerCase();
-          staffMap.set(key, entry);
+          if (!isKnownExternalOrRemovedStaff(resolvedCode, wStaff)) {
+            const official = (resolvedCode && systemEmpCodeToNameMap.get(resolvedCode)) ? systemEmpCodeToNameMap.get(resolvedCode) : (wStaff || canonW);
+            entry = {
+              empCodes: resolvedCode ? [resolvedCode] : wCodes,
+              displayName: official,
+              rentalNames: [],
+              siteNames: wStaff ? [wStaff] : []
+            };
+            const key = resolvedCode || canonW.toLowerCase();
+            staffMap.set(key, entry);
+          }
         } else {
           wCodes.forEach(c => {
             const isUsedByOther = Array.from(staffMap.values()).some(e => e !== entry && e.empCodes.includes(c));
@@ -3686,22 +3769,6 @@ const DSRReport = () => {
           }
         }
       });
-
-      // Calculate Date Ranges for Walk-ins
-      let storePeriodStart = todayStr;
-      let storePeriodEnd = todayStr;
-      if (activeTab === "WTD") {
-        const wtdRange = getStoreWTDDateRange(storeName);
-        storePeriodStart = wtdRange.start;
-        storePeriodEnd = wtdRange.end;
-      } else if (activeTab === "MTD") {
-        const today = new Date();
-        storePeriodStart = getLocalDateString(new Date(today.getFullYear(), today.getMonth(), 1));
-        storePeriodEnd = todayStr;
-      } else if (activeTab === "Custom") {
-        storePeriodStart = customStartDate || todayStr;
-        storePeriodEnd = customEndDate || todayStr;
-      }
 
       // 4. Map staff entries to output row objects
       return Array.from(staffMap.values()).map(entry => {
@@ -3838,11 +3905,18 @@ const DSRReport = () => {
           lossFtd,
           lossWtd
         });
+      }).sort((a, b) => {
+        const aHasActivity = (a.valWtd || 0) > 0 || (a.valFtd || 0) > 0 || (a.billWtd || 0) > 0 || (a.billFtd || 0) > 0 || (a.walkWtd || 0) > 0 || (a.walkFtd || 0) > 0;
+        const bHasActivity = (b.valWtd || 0) > 0 || (b.valFtd || 0) > 0 || (b.billWtd || 0) > 0 || (b.billFtd || 0) > 0 || (b.walkWtd || 0) > 0 || (b.walkFtd || 0) > 0;
+        if (aHasActivity !== bHasActivity) return aHasActivity ? -1 : 1;
+        if ((b.valWtd || 0) !== (a.valWtd || 0)) return (b.valWtd || 0) - (a.valWtd || 0);
+        if ((b.walkWtd || 0) !== (a.walkWtd || 0)) return (b.walkWtd || 0) - (a.walkWtd || 0);
+        return String(a.name || "").localeCompare(String(b.name || ""));
       });
     };
 
     // Real API Data calculations (no mock fallback!)
-    if (isAdminOrSuperAdmin || isClusterAdmin) {
+    if (!isStoreAdmin) {
       if (selectedStore === "All") {
         // Show store-level summary (Dappr Squad branch is skipped — its data is merged into store rows)
         return branches.map((b) => {
@@ -4032,7 +4106,7 @@ const DSRReport = () => {
       });
       return allRows;
     }
-  }, [branches, isAdminOrSuperAdmin, isClusterAdmin, isStoreAdmin, walkins, performanceData, selectedStore, activeTab, customStartDate, customEndDate, funnelView, salesData, dapprAttribution, customizationAttribution, storeCustomizationTotals, storeWeekRanges, week1Dates, week2Dates, week3Dates, week4Dates]);
+  }, [branches, isAdminOrSuperAdmin, isClusterAdmin, isStoreAdmin, walkins, performanceData, selectedStore, activeTab, customStartDate, customEndDate, funnelView, salesData, dapprAttribution, customizationAttribution, storeCustomizationTotals, storeWeekRanges, week1Dates, week2Dates, week3Dates, week4Dates, systemEmployees, systemEmpNameToCodeMap, systemEmpCodeToNameMap]);
 
 
 
