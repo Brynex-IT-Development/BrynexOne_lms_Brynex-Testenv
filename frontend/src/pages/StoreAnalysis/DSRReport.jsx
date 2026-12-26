@@ -4167,14 +4167,10 @@ const DSRReport = () => {
   }, [filteredData]);
 
   const overallAchieved = useMemo(() => {
-    // In Consolidated mode, use the Sales Funnel valWtd total — it is the single source of truth
-    // that already includes rental + Dappr Squad + customization + shoe/shirt sales per store.
-    // In Rental mode, fall back to dsrData achieved (rental only).
-    if (funnelView === "Consolidated") {
-      return filteredFunnelRows.reduce((acc, row) => acc + (row.valWtd || 0), 0);
-    }
+    // Always sum the displayed Revenue Vs Target rows (filteredData) so the summary
+    // card matches the table below in All-Stores, Cluster, Single-Store, and Store Admin views.
     return filteredData.reduce((acc, row) => acc + (row.achieved || 0), 0);
-  }, [filteredData, filteredFunnelRows, funnelView]);
+  }, [filteredData]);
 
   const overallBalance = useMemo(() => {
     return overallTarget - overallAchieved;
