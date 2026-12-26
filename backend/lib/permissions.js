@@ -4,6 +4,12 @@ import Branch from '../model/Branch.js';
 import Employee from '../model/Employee.js';
 import Cluster from '../model/Cluster.js';
 import User from '../model/User.js';
+import {
+    areStoresSameBrandAndCity,
+    escapeRegex,
+    getBrandAwareStoreAliases,
+    resolveBranchFromStoreInput,
+} from './storeCanonical.js';
 
 /**
  * Validates if the user is a super admin or hr admin (full access)
@@ -18,27 +24,31 @@ export const isFullAccessAdmin = (adminRole) => {
  */
 async function findBranchForUser(user) {
     if (!user) return null;
-    
+
     const locCodeVal = user.locCode || user.LocCode;
-    const branchQuery = { $or: [] };
-    
+    const locCandidates = (Array.isArray(locCodeVal) ? locCodeVal : [locCodeVal])
+        .flatMap(v => (typeof v === 'string' ? v.split(',') : [v]))
+        .map(v => (v !== undefined && v !== null ? String(v).trim() : ''))
+        .filter(Boolean);
+
+    if (locCandidates.length > 0) {
+        const byLoc = await Branch.findOne({ locCode: { $in: locCandidates } });
+        if (byLoc) return byLoc;
+    }
+
     if (user.workingBranch) {
-        branchQuery.$or.push({ workingBranch: { $regex: `^${user.workingBranch.trim()}$`, $options: 'i' } });
+        const wb = String(user.workingBranch).trim();
+        const byExact = await Branch.findOne({
+            workingBranch: { $regex: `^${escapeRegex(wb)}$`, $options: 'i' }
+        });
+        if (byExact) return byExact;
+
+        const allBranches = await Branch.find({}).lean();
+        const resolved = resolveBranchFromStoreInput(wb, allBranches);
+        if (resolved) return resolved;
     }
-    
-    if (locCodeVal !== undefined && locCodeVal !== null) {
-        const locCodeStr = String(locCodeVal).trim();
-        if (locCodeStr) {
-            branchQuery.$or.push({ locCode: locCodeStr });
-            branchQuery.$or.push({ locCode: locCodeVal });
-        }
-    }
-    
-    if (branchQuery.$or.length === 0) {
-        return null;
-    }
-    
-    return await Branch.findOne(branchQuery);
+
+    return null;
 }
 
 /**
@@ -84,7 +94,17 @@ export const getAccessibleStoreIds = async (adminId) => {
     }
 
     // Fallback: Check if this is a regular User (employee in the User collection)
-    const user = admin ? admin : await User.findById(adminId);
+    let user = admin ? admin : await User.findById(adminId);
+    if (admin && (!admin.workingBranch && !admin.locCode)) {
+        const linkedUser = await User.findOne({
+            $or: [
+                { _id: admin._id },
+                ...(admin.EmpId ? [{ empID: { $regex: `^${escapeRegex(admin.EmpId)}$`, $options: 'i' } }] : []),
+                ...(admin.email ? [{ email: admin.email.toLowerCase() }] : []),
+            ]
+        });
+        if (linkedUser) user = linkedUser;
+    }
     if (!user) return [];
     
     // Find the Branch matching the user's locCode/workingBranch robustly
@@ -105,46 +125,28 @@ export const validateStoreAccess = async (adminId, storeId) => {
 
 /**
  * Checks if a Branch document matches a department or workingBranch string
+ * Strictly preserves brand boundaries (BB vs Z vs SG/G) across multi-brand cities.
  */
 export const isBranchMatchingDeptOrWorkingBranch = (branch, targetStr) => {
     if (!branch || !targetStr) return false;
-    const wb = (branch.workingBranch || branch.branchName || "").toLowerCase().trim();
-    const t = String(targetStr).toLowerCase().trim();
+    const wb = (branch.workingBranch || branch.branchName || "").trim();
+    const rawTarget = String(targetStr).trim();
+    if (!wb || !rawTarget) return false;
 
-    if (wb === t) return true;
+    // Handle comma-separated multi-branch strings without mixing brands across entries
+    if (rawTarget.includes(',')) {
+        return rawTarget
+            .split(',')
+            .map(part => part.trim())
+            .filter(Boolean)
+            .some(part => isBranchMatchingDeptOrWorkingBranch(branch, part));
+    }
 
-    const isZBranch = /^z[.\-\s]/i.test(wb) || /zorucci/i.test(wb);
-    const isGBranch = /^g[.\-\s]/i.test(wb) || /suitor/i.test(wb);
+    if (branch.locCode && String(branch.locCode).trim() === rawTarget) {
+        return true;
+    }
 
-    const isZTarget = /^z[.\-\s]/i.test(t) || /zorucci/i.test(t);
-    const isGTarget = /^g[.\-\s]/i.test(t) || /suitor/i.test(t) || /guy/i.test(t);
-
-    if (isZBranch && isGTarget) return false;
-    if (isGBranch && isZTarget) return false;
-
-    if (/edap+al+y/i.test(wb)) return /edap+al+y/i.test(t);
-    if (/edappal|edapal/i.test(wb)) return /edap+al(?!y|ly)/i.test(t);
-    if (/perinthalman+a/i.test(wb)) return /perinthalman+a/i.test(t);
-    if (/kotta?k+a?l/i.test(wb)) return /kotta?k+a?l/i.test(t);
-    if (/kottayam/i.test(wb)) return /kottayam/i.test(t);
-    if (/perumbavo*u*r/i.test(wb)) return /perumbavo*u*r/i.test(t);
-    if (/thrissur/i.test(wb)) return /thrissur/i.test(t);
-    if (/chavakka?d/i.test(wb)) return /chavakka?d/i.test(t);
-    if (/calicut|kozhikode/i.test(wb)) return /calicut|kozhikode/i.test(t);
-    if (/va[dt]akara/i.test(wb)) return /va[dt]akara/i.test(t);
-    if (/manjer[yi]/i.test(wb)) return /manjer[yi]/i.test(t);
-    if (/palakka?d/i.test(wb)) return /palakka?d/i.test(t);
-    if (/kalpet+a/i.test(wb)) return /kalpet+a/i.test(t);
-    if (/kannur/i.test(wb)) return /kannur/i.test(t);
-    if (/mg\s*road/i.test(wb)) return /mg\s*road/i.test(t);
-    if (/trivandrum|thiruvananthapuram/i.test(wb)) return /trivandrum|thiruvananthapuram/i.test(t);
-    if (/kollam/i.test(wb)) return /kollam/i.test(t);
-    if (/office/i.test(wb)) return /office/i.test(t);
-    if (/production/i.test(wb)) return /production/i.test(t);
-    if (/warehouse/i.test(wb)) return /warehouse/i.test(t);
-    if (/dappr/i.test(wb)) return /dappr/i.test(t);
-
-    return false;
+    return areStoresSameBrandAndCity(wb, rawTarget);
 };
 
 /**
@@ -185,28 +187,35 @@ export const getAccessibleEmployeeIds = async (adminId, storeId = null) => {
     }
 
     const branches = await Branch.find({ _id: { $in: accessibleStoreIds } });
-    const locCodes = branches.map(b => b.locCode);
+    const locCodes = branches.map(b => String(b.locCode || '').trim()).filter(Boolean);
 
-    // 1. Get employees from Employee (employeedata) matching storeId OR department
+    // 1. Get employees from Employee (employeedata): trust explicit storeId first
     const allActiveEmployees = await Employee.find({ status: { $ne: 'Inactive' } });
     const accessibleEmployees = allActiveEmployees.filter(e => {
-        if (e.storeId && accessibleStoreIds.includes(e.storeId.toString())) return true;
+        if (e.storeId) {
+            return accessibleStoreIds.includes(e.storeId.toString());
+        }
         return branches.some(b => isBranchMatchingDeptOrWorkingBranch(b, e.department));
     });
 
-    // 2. Also get users that belong to accessible stores from User collection (fallback/merge)
+    // 2. Get users belonging to accessible stores from User collection
     const allUsers = await User.find({});
     const accessibleUsers = allUsers.filter(u => {
-        const loc = Array.isArray(u.locCode) ? u.locCode : [u.locCode];
-        if (loc.some(l => locCodes.includes(l)) && u.locCode !== '700') return true;
+        const loc = (Array.isArray(u.locCode) ? u.locCode : [u.locCode])
+            .flatMap(v => (typeof v === 'string' ? v.split(',') : [v]))
+            .map(v => (v !== undefined && v !== null ? String(v).trim() : ''))
+            .filter(Boolean);
+        if (loc.some(l => locCodes.includes(l))) return true;
         return branches.some(b => isBranchMatchingDeptOrWorkingBranch(b, u.workingBranch));
     });
 
-    // 3. Also get admins associated with accessible stores
+    // 3. Get admins associated with accessible stores: trust explicit branches first
     const allAdmins = await Admin.find({ isActive: { $ne: false } });
     const accessibleAdmins = allAdmins.filter(a => {
         if (a._id.toString() === adminId.toString()) return true;
-        if (a.branches && a.branches.some(br => accessibleStoreIds.includes(br.toString()))) return true;
+        if (a.branches && a.branches.length > 0) {
+            return a.branches.some(br => accessibleStoreIds.includes(br.toString()));
+        }
         return branches.some(b => isBranchMatchingDeptOrWorkingBranch(b, a.workingBranch));
     });
 
@@ -280,25 +289,24 @@ export const buildWalkinFilter = async (adminId, baseQuery = {}) => {
     const branches = await Branch.find({ _id: { $in: accessibleStoreIds } });
     const storeNameSet = new Set();
     branches.forEach(b => {
-        if (b.locCode) storeNameSet.add(String(b.locCode));
-        if (b.workingBranch) {
-            storeNameSet.add(b.workingBranch);
-            storeNameSet.add(b.workingBranch.replace(/^G\./i, 'G-'));
-            storeNameSet.add(b.workingBranch.replace(/^G\-/i, 'G.'));
-            storeNameSet.add(b.workingBranch.replace(/^Z\./i, 'Z-'));
-            storeNameSet.add(b.workingBranch.replace(/^Z\-/i, 'Z.'));
-        }
-        if (b.location) {
-            storeNameSet.add(b.location);
-            storeNameSet.add(b.location.replace(/^G\./i, 'G-'));
-            storeNameSet.add(b.location.replace(/^G\-/i, 'G.'));
-        }
+        getBrandAwareStoreAliases(b.workingBranch, b.locCode).forEach(alias => storeNameSet.add(alias));
     });
     const matchedStoreNames = Array.from(storeNameSet).filter(Boolean);
 
     const storeRestriction = [
         { storeId: { $in: accessibleStoreIds } },
-        { store: { $in: matchedStoreNames } }
+        {
+            $and: [
+                { store: { $in: matchedStoreNames } },
+                {
+                    $or: [
+                        { storeId: { $exists: false } },
+                        { storeId: null },
+                        { storeId: { $in: accessibleStoreIds } }
+                    ]
+                }
+            ]
+        }
     ];
 
     // If baseQuery already has a $or (e.g., from a search filter), combine both using $and
@@ -328,25 +336,24 @@ export const buildStoreWideWalkinFilter = async (adminId, baseQuery = {}) => {
     const branches = await Branch.find({ _id: { $in: accessibleStoreIds } });
     const storeNameSet = new Set();
     branches.forEach(b => {
-        if (b.locCode) storeNameSet.add(String(b.locCode));
-        if (b.workingBranch) {
-            storeNameSet.add(b.workingBranch);
-            storeNameSet.add(b.workingBranch.replace(/^G\./i, 'G-'));
-            storeNameSet.add(b.workingBranch.replace(/^G\-/i, 'G.'));
-            storeNameSet.add(b.workingBranch.replace(/^Z\./i, 'Z-'));
-            storeNameSet.add(b.workingBranch.replace(/^Z\-/i, 'Z.'));
-        }
-        if (b.location) {
-            storeNameSet.add(b.location);
-            storeNameSet.add(b.location.replace(/^G\./i, 'G-'));
-            storeNameSet.add(b.location.replace(/^G\-/i, 'G.'));
-        }
+        getBrandAwareStoreAliases(b.workingBranch, b.locCode).forEach(alias => storeNameSet.add(alias));
     });
     const matchedStoreNames = Array.from(storeNameSet).filter(Boolean);
 
     const storeRestriction = [
         { storeId: { $in: accessibleStoreIds } },
-        { store: { $in: matchedStoreNames } }
+        {
+            $and: [
+                { store: { $in: matchedStoreNames } },
+                {
+                    $or: [
+                        { storeId: { $exists: false } },
+                        { storeId: null },
+                        { storeId: { $in: accessibleStoreIds } }
+                    ]
+                }
+            ]
+        }
     ];
 
     if (baseQuery.$or) {

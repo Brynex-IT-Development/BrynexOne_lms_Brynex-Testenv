@@ -1006,7 +1006,7 @@ export const MandatoryGetAllTrainingWithCompletion = async (req, res) => {
       trainings.map(async (training) => {
         const progressRecords = await TrainingProgress.find({
           trainingId: training._id,
-        }).populate("userId", "designation"); // Populate only 'designation' of 'userId'
+        }).populate("userId", "designation locCode workingBranch");
 
         let totalUsers = 0;
         let totalPercentage = 0;
@@ -1021,11 +1021,14 @@ export const MandatoryGetAllTrainingWithCompletion = async (req, res) => {
 
           // Check RBAC
           if (!isFullAccessAdmin(AdminData.role)) {
-              const userLocCode = record.userId.locCode || '';
-              const userWorkingBranch = record.userId.workingBranch || '';
-              const isAccessible = allowedLocCodes.includes(userLocCode) ||
-                  branchNames.includes(userWorkingBranch) ||
-                  branchNames.some(name => new RegExp(name, 'i').test(userLocCode));
+              const userLocs = (Array.isArray(record.userId.locCode) ? record.userId.locCode : [record.userId.locCode])
+                  .map(v => (v !== undefined && v !== null ? String(v).trim() : ''))
+                  .filter(Boolean);
+              const userWorkingBranch = String(record.userId.workingBranch || '').trim().toLowerCase();
+              const allowedLocStrs = allowedLocCodes.map(c => String(c).trim());
+              const allowedBranchLowers = branchNames.map(n => String(n).trim().toLowerCase());
+              const isAccessible = userLocs.some(l => allowedLocStrs.includes(l)) ||
+                  (userWorkingBranch && allowedBranchLowers.includes(userWorkingBranch));
                   
               if (!isAccessible) {
                   continue; // Skip if user is not in admin's scope

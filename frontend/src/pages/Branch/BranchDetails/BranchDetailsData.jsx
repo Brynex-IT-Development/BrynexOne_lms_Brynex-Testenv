@@ -96,10 +96,10 @@ const BranchDetailsData = () => {
     return raw || "Branch";
   })();
   const branchBrand = useMemo(() => {
-    const n = String(data.workingBranch || "").toLowerCase();
-    if (n.includes("zorucci")) return "Zorucci";
-    if (n.includes("bridesberry") || n.includes("brides berry") || n.includes("bb")) return "Bridesberry";
-    if (n.includes("suitor") || n.includes("grooms") || n.includes("sg")) return "Suitor Guy";
+    const n = String(data.workingBranch || "").trim().toLowerCase();
+    if (n.includes("bridesberry") || n.includes("brides berry") || /^(?:b|bb)[\.\-\s]/.test(n) || /\bbb\b/.test(n)) return "Bridesberry";
+    if (n.includes("zorucci") || n.includes("zorrucci") || /^z[\.\-\s]/.test(n)) return "Zorucci";
+    if (n.includes("suitor") || n.includes("grooms") || /^(?:g|sg)[\.\-\s]/.test(n) || /\bsg\b/.test(n)) return "Suitor Guy";
     return "";
   }, [data.workingBranch]);
 

@@ -8,6 +8,13 @@ import WalkinCameraCheck from '../model/WalkinCameraCheck.js';
 import mongoose from 'mongoose';
 import { validateStoreAccess, validateEmployeeAccess, buildWalkinFilter, buildStoreWideWalkinFilter, getAccessibleStoreIds } from '../lib/permissions.js';
 import { getISTDayRange, getISTRangeBetween, isInISTRange } from '../utils/dateRange.js';
+import {
+    areStoresSameBrandAndCity,
+    canonicalStoreKey,
+    escapeRegex,
+    getBrandAwareStoreAliases,
+    resolveBranchFromStoreInput,
+} from '../lib/storeCanonical.js';
 
 
 /* ---------- Location Name Normalization helpers ---------- */
@@ -50,10 +57,7 @@ function norm(s) {
 }
 
 function locationKey(name) {
-    const tokens = norm(name)
-        .split(" ")
-        .filter((t) => t && !BRAND_TOKENS.has(t));
-    return tokens.join(" ");
+    return canonicalStoreKey(name);
 }
 
 const resolveStoreConditions = async (storeParam) => {
@@ -75,27 +79,33 @@ const resolveStoreConditions = async (storeParam) => {
     const matchedStoreNames = new Set();
 
     storeArr.forEach(s => {
-        const key = locationKey(s);
         matchedStoreNames.add(s);
 
-        if (key) {
+        const resolvedBranch = resolveBranchFromStoreInput(s, allBranches);
+        const matchTargets = [s];
+        if (resolvedBranch) {
+            if (resolvedBranch._id) matchedBranchIds.add(resolvedBranch._id.toString());
+            if (resolvedBranch.workingBranch) {
+                getBrandAwareStoreAliases(resolvedBranch.workingBranch, resolvedBranch.locCode).forEach(a => matchedStoreNames.add(a));
+                matchTargets.push(resolvedBranch.workingBranch);
+            }
+        } else {
             allBranches.forEach(b => {
-                const bKey = locationKey(b.workingBranch || b.location || "");
-                if (bKey === key) {
+                if (areStoresSameBrandAndCity(b.workingBranch || '', s)) {
                     if (b._id) matchedBranchIds.add(b._id.toString());
-                    if (b.workingBranch) matchedStoreNames.add(b.workingBranch);
-                }
-            });
-
-            allWalkinStores.forEach(ws => {
-                if (typeof ws === 'string') {
-                    const wsKey = locationKey(ws);
-                    if (wsKey === key) {
-                        matchedStoreNames.add(ws);
+                    if (b.workingBranch) {
+                        getBrandAwareStoreAliases(b.workingBranch, b.locCode).forEach(a => matchedStoreNames.add(a));
+                        matchTargets.push(b.workingBranch);
                     }
                 }
             });
         }
+
+        allWalkinStores.forEach(ws => {
+            if (typeof ws === 'string' && matchTargets.some(t => areStoresSameBrandAndCity(ws, t))) {
+                matchedStoreNames.add(ws);
+            }
+        });
     });
 
     const matchedIdsArray = [];
@@ -110,11 +120,26 @@ const resolveStoreConditions = async (storeParam) => {
 
     const matchedNamesArray = Array.from(matchedStoreNames);
 
+    const storeNameCond = matchedIdsArray.length > 0
+        ? {
+            $and: [
+                { store: { $in: matchedNamesArray } },
+                {
+                    $or: [
+                        { storeId: { $exists: false } },
+                        { storeId: null },
+                        { storeId: { $in: matchedIdsArray } }
+                    ]
+                }
+            ]
+        }
+        : { store: { $in: matchedNamesArray } };
+
     return {
         query: {
             $or: [
-                { store: { $in: matchedNamesArray } },
-                { storeId: { $in: matchedIdsArray } }
+                ...(matchedIdsArray.length > 0 ? [{ storeId: { $in: matchedIdsArray } }] : []),
+                storeNameCond
             ]
         },
         matchedIdsArray,
@@ -277,10 +302,8 @@ const activeSubmissions = new Set();
  * Helper to match stores based on normalized location keys
  */
 function isStoreAllowed(walkinStore, allowedBranches) {
-    const normWalkinStore = locationKey(walkinStore);
     return allowedBranches.some(branch => {
-        const normBranchName = locationKey(branch.workingBranch);
-        return normBranchName === normWalkinStore || branch.locCode === walkinStore;
+        return areStoresSameBrandAndCity(branch.workingBranch, walkinStore) || String(branch.locCode || '') === String(walkinStore || '');
     });
 }
 
@@ -754,9 +777,10 @@ export const saveWalkin = async (req, res) => {
             walkinRecord = await Walkin.findOne(query).sort({ createdAt: -1 });
         }
 
-        const isSameStore = walkinRecord && (
-            locationKey(walkinRecord.store) === locationKey(finalStore) ||
-            (walkinRecord.storeId && finalStoreId && walkinRecord.storeId.toString() === finalStoreId.toString())
+        const isSameStore = Boolean(walkinRecord) && (
+            (walkinRecord.storeId && finalStoreId)
+                ? walkinRecord.storeId.toString() === finalStoreId.toString()
+                : areStoresSameBrandAndCity(walkinRecord.store, finalStore)
         );
 
         if (walkinRecord && !isNewWalkinStatus(status) && isSameStore) {
@@ -2045,16 +2069,10 @@ export const saveCameraCheckEntry = async (req, res) => {
 
         let resolvedStoreId = null;
         let resolvedStoreName = store.trim();
-        let branch = await Branch.findOne({ workingBranch: { $regex: `^${store.trim()}$`, $options: 'i' } });
+        let branch = await Branch.findOne({ workingBranch: { $regex: `^${escapeRegex(store.trim())}$`, $options: 'i' } });
         if (!branch) {
-            const key = locationKey(store);
-            if (key) {
-                const allBranches = await Branch.find({}).lean();
-                branch = allBranches.find(b => {
-                    const bKey = locationKey(b.workingBranch || b.location || "");
-                    return bKey === key || norm(b.workingBranch).includes(key) || norm(store).includes(locationKey(b.workingBranch || ""));
-                });
-            }
+            const allBranches = await Branch.find({}).lean();
+            branch = resolveBranchFromStoreInput(store.trim(), allBranches);
         }
 
         if (branch) {
@@ -2068,9 +2086,10 @@ export const saveCameraCheckEntry = async (req, res) => {
         const validEntries = entries.filter(entry => entry.statusKey && entry.statusKey.trim() !== '');
 
         // 1. Delete all existing camera check entries for this store and date
+        const escapedStoreName = escapeRegex(resolvedStoreName);
         const deleteQuery = resolvedStoreId 
-            ? { date, $or: [{ storeId: resolvedStoreId }, { store: { $regex: `^${resolvedStoreName}$`, $options: 'i' } }] }
-            : { date, store: { $regex: `^${resolvedStoreName}$`, $options: 'i' } };
+            ? { date, $or: [{ storeId: resolvedStoreId }, { store: { $regex: `^${escapedStoreName}$`, $options: 'i' } }] }
+            : { date, store: { $regex: `^${escapedStoreName}$`, $options: 'i' } };
         await WalkinCameraCheck.deleteMany(deleteQuery);
 
         // 2. Insert the new valid entries
@@ -2106,8 +2125,8 @@ export const saveCameraCheckEntry = async (req, res) => {
 
         // 4. Retrieve the updated checks list to return to client
         const findQuery = resolvedStoreId
-            ? { date, $or: [{ storeId: resolvedStoreId }, { store: { $regex: `^${resolvedStoreName}$`, $options: 'i' } }] }
-            : { date, store: { $regex: `^${resolvedStoreName}$`, $options: 'i' } };
+            ? { date, $or: [{ storeId: resolvedStoreId }, { store: { $regex: `^${escapedStoreName}$`, $options: 'i' } }] }
+            : { date, store: { $regex: `^${escapedStoreName}$`, $options: 'i' } };
 
         const updatedChecks = await WalkinCameraCheck.find(findQuery)
             .populate('createdBy', 'name role')
@@ -2281,22 +2300,8 @@ export const getFlutterWalkinCount = async (req, res) => {
                 const branches = await Branch.find({ _id: { $in: accessibleStoreIds } });
                 const storeNameSet = new Set();
                 branches.forEach(b => {
-                    if (b.locCode) storeNameSet.add(String(b.locCode));
-                    if (b.workingBranch) {
-                        storeNameSet.add(b.workingBranch);
-                        storeNameSet.add(b.workingBranch.replace(/^G\./i, 'G-'));
-                        storeNameSet.add(b.workingBranch.replace(/^G\-/i, 'G.'));
-                        storeNameSet.add(b.workingBranch.replace(/^Z\./i, 'Z-'));
-                        storeNameSet.add(b.workingBranch.replace(/^Z\-/i, 'Z.'));
-                    }
-                    if (b.location) {
-                        storeNameSet.add(b.location);
-                        storeNameSet.add(b.location.replace(/^G\./i, 'G-'));
-                        storeNameSet.add(b.location.replace(/^G\-/i, 'G.'));
-                    }
-                    if (b.branchName) {
-                        storeNameSet.add(b.branchName);
-                    }
+                    getBrandAwareStoreAliases(b.workingBranch, b.locCode).forEach(alias => storeNameSet.add(alias));
+                    if (b.branchName) storeNameSet.add(b.branchName);
                 });
                 const matchedStoreNames = Array.from(storeNameSet).filter(Boolean);
                 const matchedObjectIds = accessibleStoreIds.map(id => {
@@ -2557,24 +2562,10 @@ export const getFlutterStoreWalkinCounts = async (req, res) => {
             try { allStoreIds.push(new mongoose.Types.ObjectId(idStr)); } catch {}
 
             const names = new Set();
-            if (b.workingBranch) {
-                names.add(b.workingBranch);
-                names.add(b.workingBranch.toLowerCase());
-                names.add(b.workingBranch.replace(/^G\./i, 'G-'));
-                names.add(b.workingBranch.replace(/^G\-/i, 'G.'));
-                names.add(b.workingBranch.replace(/^Z\./i, 'Z-'));
-                names.add(b.workingBranch.replace(/^Z\-/i, 'Z.'));
-            }
+            getBrandAwareStoreAliases(b.workingBranch, b.locCode).forEach(alias => names.add(alias));
             if (b.branchName) {
                 names.add(b.branchName);
                 names.add(b.branchName.toLowerCase());
-            }
-            if (b.location) {
-                names.add(b.location);
-                names.add(b.location.toLowerCase());
-            }
-            if (b.locCode) {
-                names.add(String(b.locCode));
             }
 
             names.forEach(n => allStoreNames.add(n));
@@ -2629,14 +2620,23 @@ export const getFlutterStoreWalkinCounts = async (req, res) => {
             const wStoreIdStr = w.storeId ? w.storeId.toString() : '';
             const wStoreNorm = (w.store || '').trim().toLowerCase();
 
-            // Match walkin to the appropriate branch
-            for (const [branchId, branchData] of branchMatchMap.entries()) {
+            // 1. Trust explicit storeId first so a walk-in can never be stolen by another brand
+            if (wStoreIdStr) {
+                const exactBranchData = branchMatchMap.get(wStoreIdStr);
+                if (exactBranchData && !exactBranchData.seenKeys.has(walkinKey)) {
+                    exactBranchData.seenKeys.add(walkinKey);
+                    exactBranchData.walkinSet.add(w._id.toString());
+                    globalUniqueWalkins.add(w._id.toString());
+                }
+                return;
+            }
+
+            // 2. Fallback to brand-safe name / locCode matching only when storeId is absent
+            for (const [, branchData] of branchMatchMap.entries()) {
                 let matches = false;
-                if (wStoreIdStr && wStoreIdStr === branchId) {
+                if (wStoreNorm && (branchData.names.has(wStoreNorm) || branchData.names.has(w.store))) {
                     matches = true;
-                } else if (wStoreNorm && (branchData.names.has(wStoreNorm) || branchData.names.has(w.store))) {
-                    matches = true;
-                } else if (w.store && (w.store === branchData.locCode || locationKey(w.store) === locationKey(branchData.branch.workingBranch || ''))) {
+                } else if (w.store && (String(w.store) === branchData.locCode || areStoresSameBrandAndCity(w.store, branchData.branch.workingBranch || ''))) {
                     matches = true;
                 }
 

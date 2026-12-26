@@ -35,11 +35,13 @@ const parseStoreBrandAndName = (workingBranch) => {
   const lower = raw.toLowerCase();
   
   let brand = "SG";
-  if (lower.startsWith("z-") || lower.startsWith("z.") || lower.startsWith("z ") || lower.startsWith("z")) {
+  if (lower.includes("bridesberry") || lower.includes("brides berry") || /^(?:b|bb)[\.\-\s]/i.test(lower)) {
+    brand = "Brides Berry";
+  } else if (lower.startsWith("z-") || lower.startsWith("z.") || lower.startsWith("z ") || lower.includes("zorucci")) {
     brand = "Zorucci";
   } else if (lower.startsWith("g-") || lower.startsWith("g.") || lower.startsWith("g ")) {
     brand = "Grooms";
-  } else if (lower.startsWith("sg-") || lower.startsWith("sg.") || lower.startsWith("sg ")) {
+  } else if (lower.startsWith("sg-") || lower.startsWith("sg.") || lower.startsWith("sg ") || lower.includes("suitor")) {
     brand = "Suitor Guy";
   }
   

@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { useSelector } from "react-redux";
 import { normalizeBranchProgress } from "../../features/dashboard/dashboardUtils";
 import { fetchDashboardTasks, fetchHomeProgress, fetchHomeProgressChart, fetchWeeklyWalkinCount } from "../../features/dashboard/dashboardFetch";
-import baseUrl from "../../api/api";
+import baseUrl, { formatStoreDisplayName } from "../../api/api";
 
 const StatCard = ({ title, value, subtitle, icon, iconBg }) => (
   <div
@@ -196,18 +196,33 @@ const DashboardOverview = ({ range = "7", customRange }) => {
   }, [range, customRange?.startDate, customRange?.endDate, user?.role, user?.workingBranch]);
 
   const isStoreAdmin = user?.role === "store_admin";
-  const userBranchName = user?.workingBranch || "";
+  const isClusterAdmin = user?.role === "cluster_admin";
+  const userBranchName = user?.workingBranch || user?.branches?.[0]?.workingBranch || "";
+  const userLocCode = user?.locCode || user?.branches?.[0]?.locCode || "";
 
   const stats = useMemo(() => {
     const summary = summaryResponse?.data || {};
     let branches = normalizeBranchProgress(chartResponse);
-    if (isStoreAdmin && userBranchName) {
-      const targetFmt = userBranchName.toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (isStoreAdmin && (userBranchName || userLocCode)) {
+      const targetCanonical = userBranchName ? formatStoreDisplayName(userBranchName).toLowerCase() : "";
+      const targetLoc = userLocCode ? String(userLocCode).trim() : "";
       const filtered = branches.filter((b) => {
-        const name = (b.branchName || b.shortBranchName || b.locCode || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-        return name.includes(targetFmt) || targetFmt.includes(name);
+        if (targetLoc && b.locCode && String(b.locCode).trim() === targetLoc) return true;
+        const cand = formatStoreDisplayName(b.branchName || b.shortBranchName || "").toLowerCase();
+        return Boolean(targetCanonical && cand && cand === targetCanonical);
       });
       if (filtered.length > 0) branches = filtered;
+    } else if (isClusterAdmin && Array.isArray(user?.branches) && user.branches.length > 0) {
+      const allowedLocs = new Set(user.branches.map((b) => String(b?.locCode || "").trim()).filter(Boolean));
+      const allowedNames = new Set(user.branches.map((b) => formatStoreDisplayName(b?.workingBranch || "").toLowerCase()).filter(Boolean));
+      if (allowedLocs.size > 0 || allowedNames.size > 0) {
+        const filtered = branches.filter((b) => {
+          if (b.locCode && allowedLocs.has(String(b.locCode).trim())) return true;
+          const cand = formatStoreDisplayName(b.branchName || b.shortBranchName || "").toLowerCase();
+          return Boolean(cand && allowedNames.has(cand));
+        });
+        if (filtered.length > 0) branches = filtered;
+      }
     }
 
     const totalBranches = isStoreAdmin ? 1 : branches.length;

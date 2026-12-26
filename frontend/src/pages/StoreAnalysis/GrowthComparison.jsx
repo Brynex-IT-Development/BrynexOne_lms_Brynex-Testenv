@@ -567,10 +567,10 @@ function getBranchLocationId(workingBranch) {
         if (city.includes("mgroad")) return "26";
       }
       if (stripped.startsWith("z") || stripped.startsWith("g") || stripped.startsWith("sg") ||
-          stripped.startsWith("suitor") || stripped.startsWith("grooms") || stripped.startsWith("zorucci")) {
-        if ((stripped.startsWith("z") || stripped.startsWith("zorucci")) && city.includes("edappal")) return city.includes("edappally") ? "1" : "6";
-        if ((stripped.startsWith("z") || stripped.startsWith("zorucci")) && city.includes("perinthalman")) return "7";
-        if ((stripped.startsWith("z") || stripped.startsWith("zorucci")) && city.includes("kottakkal")) return "8";
+          stripped.startsWith("suitor") || stripped.startsWith("grooms") || stripped.startsWith("zorucci") || stripped.startsWith("zorrucci")) {
+        if ((stripped.startsWith("z") || stripped.startsWith("zorucci") || stripped.startsWith("zorrucci")) && /edap{1,2}al/.test(city)) return /edap{1,2}ally/.test(city) ? "1" : "6";
+        if ((stripped.startsWith("z") || stripped.startsWith("zorucci") || stripped.startsWith("zorrucci")) && city.includes("perinthalman")) return "7";
+        if ((stripped.startsWith("z") || stripped.startsWith("zorucci") || stripped.startsWith("zorrucci")) && /kottak?al/.test(city)) return "8";
         return locId;
       }
     }

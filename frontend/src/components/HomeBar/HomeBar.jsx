@@ -7,7 +7,7 @@ import {
 import { normalizeBranchProgress } from "../../features/dashboard/dashboardUtils";
 import { Link } from "react-router-dom";
 import { fetchHomeProgressChart as fetchHomeProgress } from "../../features/dashboard/dashboardFetch";
-import baseUrl from "../../api/api";
+import baseUrl, { formatStoreDisplayName } from "../../api/api";
 
 const BRANCH_LOCATION_MAPPING = {
   // Z-Edappally (loc 1)
@@ -103,10 +103,10 @@ function getBranchLocationId(workingBranch) {
         if (city.includes("mgroad")) return "26";
       }
       if (stripped.startsWith("z") || stripped.startsWith("g") || stripped.startsWith("sg") ||
-          stripped.startsWith("suitor") || stripped.startsWith("grooms") || stripped.startsWith("zorucci")) {
-        if ((stripped.startsWith("z") || stripped.startsWith("zorucci")) && city.includes("edappal")) return city.includes("edappally") ? "1" : "6";
-        if ((stripped.startsWith("z") || stripped.startsWith("zorucci")) && city.includes("perinthalman")) return "7";
-        if ((stripped.startsWith("z") || stripped.startsWith("zorucci")) && city.includes("kottakkal")) return "8";
+          stripped.startsWith("suitor") || stripped.startsWith("grooms") || stripped.startsWith("zorucci") || stripped.startsWith("zorrucci")) {
+        if ((stripped.startsWith("z") || stripped.startsWith("zorucci") || stripped.startsWith("zorrucci")) && /edap{1,2}al/.test(city)) return /edap{1,2}ally/.test(city) ? "1" : "6";
+        if ((stripped.startsWith("z") || stripped.startsWith("zorucci") || stripped.startsWith("zorrucci")) && city.includes("perinthalman")) return "7";
+        if ((stripped.startsWith("z") || stripped.startsWith("zorucci") || stripped.startsWith("zorrucci")) && /kottak?al/.test(city)) return "8";
         return locId;
       }
     }
@@ -1057,16 +1057,29 @@ const HomeBar = () => {
 
   const allData = useMemo(() => {
     let data = normalizeBranchProgress(responseData);
-    if (isStoreAdmin && user?.workingBranch) {
-      const targetFmt = user.workingBranch.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const storeAdminBranch = user?.workingBranch || user?.branches?.[0]?.workingBranch || branches?.[0]?.workingBranch || "";
+    const storeAdminLoc = user?.locCode || user?.branches?.[0]?.locCode || branches?.[0]?.locCode || "";
+    if (isStoreAdmin && (storeAdminBranch || storeAdminLoc)) {
+      const targetCanonical = storeAdminBranch ? formatStoreDisplayName(storeAdminBranch).toLowerCase() : "";
+      const targetLoc = storeAdminLoc ? String(storeAdminLoc).trim() : "";
       const filtered = data.filter((obj) => {
-        const name = (obj.branchName || obj.branch || obj.locCode || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-        return name.includes(targetFmt) || targetFmt.includes(name);
+        if (targetLoc && obj.locCode && String(obj.locCode).trim() === targetLoc) return true;
+        const cand = formatStoreDisplayName(obj.branchName || obj.branch || "").toLowerCase();
+        return Boolean(targetCanonical && cand && cand === targetCanonical);
+      });
+      if (filtered.length > 0) data = filtered;
+    } else if (isClusterAdmin && branches.length > 0) {
+      const allowedLocs = new Set(branches.map((b) => String(b.locCode || "").trim()).filter(Boolean));
+      const allowedNames = new Set(branches.map((b) => formatStoreDisplayName(b.workingBranch || "").toLowerCase()).filter(Boolean));
+      const filtered = data.filter((obj) => {
+        if (obj.locCode && allowedLocs.has(String(obj.locCode).trim())) return true;
+        const cand = formatStoreDisplayName(obj.branchName || obj.branch || "").toLowerCase();
+        return Boolean(cand && allowedNames.has(cand));
       });
       if (filtered.length > 0) data = filtered;
     }
     return data;
-  }, [responseData, isStoreAdmin, user?.workingBranch]);
+  }, [responseData, isStoreAdmin, isClusterAdmin, user, branches]);
 
   const realChartData = useMemo(() =>
     allData.map((obj) => {

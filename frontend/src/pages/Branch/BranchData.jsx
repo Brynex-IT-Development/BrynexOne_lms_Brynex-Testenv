@@ -362,10 +362,11 @@ function locationKey(name) {
 
 // canonical brand (treat GROOMS/SUITOR GUY/SG as one brand)
 function brandKey(name) {
+  const raw = String(name || "").trim().toLowerCase();
   const n = norm(name);
-  if (/\bzorucci\b/.test(n)) return "zorucci";
-  if (/\b(grooms|suitor|guy|sg)\b/.test(n)) return "suitor";
-  if (/\b(bb|bridesberry|brides\s*berry)\b/.test(n)) return "bridesberry";
+  if (/\b(bb|bridesberry|brides\s*berry)\b/.test(n) || /^(?:b|bb)[\.\-\s]/.test(raw)) return "bridesberry";
+  if (/\b(zor+uc+i|z|zr)\b/.test(n) || /^z[\.\-\s]/.test(raw)) return "zorucci";
+  if (/\b(grooms|suitor|guy|sg|g)\b/.test(n) || /^(?:g|sg)[\.\-\s]/.test(raw)) return "suitor";
   return ""; // unknown/none
 }
 

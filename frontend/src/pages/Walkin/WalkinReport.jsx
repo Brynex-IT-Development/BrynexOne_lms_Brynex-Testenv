@@ -33,7 +33,10 @@ function canonFixes(s) {
 function norm(s) {
   return canonFixes(String(s||"").normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim());
 }
-function locationKey(name) { return norm(name).split(" ").filter(t=>t&&!BRAND_TOKENS.has(t)).join(" "); }
+function locationKey(name) {
+  if (!name) return "";
+  return norm(formatStoreDisplayName(name));
+}
 
 const STATUS_OPTIONS = [
   'New Walkin',
@@ -96,6 +99,7 @@ const HARDCODED_STORES = [
     'G.Palakkad', 'G.Perinthalmanna', 'G.Perumbavoor', 'G.Thrissur', 'G-Trivandrum',
     'G.Vadakara',
     'Z-Edapally1', 'Z- Edappal', 'Z.Kottakkal', 'Z.Perinthalmanna',
+    'BB MG Road',
     'Dappr Squad', 'office', 'production', 'WAREHOUSE'
 ];
 

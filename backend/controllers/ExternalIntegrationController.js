@@ -336,7 +336,6 @@ export const getExternalStoreOverview = async (req, res) => {
     if (trimmedLocCode) branchQuery.push({ locCode: trimmedLocCode });
     if (trimmedStoreName) {
       branchQuery.push({ workingBranch: { $regex: `^${escapeRegex(trimmedStoreName)}$`, $options: 'i' } });
-      branchQuery.push({ location: { $regex: `^${escapeRegex(trimmedStoreName)}$`, $options: 'i' } });
     }
 
     const branchDoc = await Branch.findOne({ $or: branchQuery })
@@ -354,8 +353,8 @@ export const getExternalStoreOverview = async (req, res) => {
     const resolvedLocCode = branchDoc?.locCode || trimmedLocCode;
     const resolvedWorkingBranch = branchDoc?.workingBranch || trimmedStoreName;
 
-    // Build branch matching regex and name aliases (handles "Z-Edappally1", "Suitor Guy Edappally", "G-Edappally", etc.)
-    const nameRegex = resolvedWorkingBranch ? new RegExp(escapeRegex(resolvedWorkingBranch), 'i') : null;
+    // Build anchored branch matching regex so G.Edappal never matches G-Edappally
+    const nameRegex = resolvedWorkingBranch ? new RegExp(`^${escapeRegex(resolvedWorkingBranch)}$`, 'i') : null;
 
     // 2. Fetch Users assigned to this store
     const userConditions = [];

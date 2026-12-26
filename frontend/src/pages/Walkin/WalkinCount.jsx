@@ -55,6 +55,7 @@ const HARDCODED_STORES = [
     'G.Palakkad', 'G.Perinthalmanna', 'G.Perumbavoor', 'G.Thrissur', 'G-Trivandrum',
     'G.Vadakara',
     'Z-Edapally1', 'Z- Edappal', 'Z.Kottakkal', 'Z.Perinthalmanna',
+    'BB MG Road',
     'Dappr Squad', 'office', 'production', 'WAREHOUSE'
 ];
 

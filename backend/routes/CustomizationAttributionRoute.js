@@ -20,48 +20,56 @@ const getMonthAndYearFromDate = (dateStr) => {
   return { month, year, week };
 };
 
-// Helper to build flexible store name matching regexes
+import { extractStoreBrand, canonicalCity, MULTI_BRAND_CITIES } from '../lib/storeCanonical.js';
+
+// Helper to build flexible, brand-safe store name matching regexes
 const buildStoreRegexes = (storeName) => {
   if (!storeName || storeName === 'All') return null;
 
   const raw = String(storeName).trim();
-  const lower = raw.toLowerCase();
   const escaped = raw.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\$&");
+  const brand = extractStoreBrand(raw);
+  const city = canonicalCity(raw);
 
-  const isZ = lower.startsWith('z');
-  const cleanLoc = lower
-    .replace(/^(zorucci|suitor\s*guy|grooms|sg|g|z)[\.\-\s]*/i, '')
-    .replace(/\d+$/g, '')
-    .trim();
-
-  let locRegexStr = cleanLoc.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\$&");
-  if (/edap{1,3}a?l{1,3}[yi]*/i.test(cleanLoc)) {
-    locRegexStr = 'edap{1,3}a?l{1,3}[yi]*\\d*';
-  } else if (/edap{1,3}a?l/i.test(cleanLoc)) {
-    locRegexStr = 'edap{1,3}a?l';
-  } else if (/kottaka?l/i.test(cleanLoc)) {
-    locRegexStr = 'kottaka?l';
-  } else if (/perinthalman*a/i.test(cleanLoc)) {
+  let locRegexStr = city.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\$&");
+  if (city === 'edappally') {
+    locRegexStr = 'edap{1,3}a?l{1,3}[yi]+\\d*';
+  } else if (city === 'edappal') {
+    locRegexStr = 'edap{1,3}a?l(?![yi]|l[yi])';
+  } else if (city === 'kottakkal') {
+    locRegexStr = 'kotta?k+a?l';
+  } else if (city === 'perinthalmanna') {
     locRegexStr = 'perinthalman+a';
-  } else if (/kalpeta|kalpetta/i.test(cleanLoc)) {
+  } else if (city === 'kalpetta') {
     locRegexStr = 'kalpet+a';
-  } else if (/manjer[yi]/i.test(cleanLoc)) {
+  } else if (city === 'manjeri') {
     locRegexStr = 'manjer[yi]';
-  } else if (/perumbav[ou]{1,2}r/i.test(cleanLoc)) {
+  } else if (city === 'perumbavoor') {
     locRegexStr = 'perumbav[ou]{1,2}r';
-  } else if (/trivandrum|thiruvananthapuram|tvm/i.test(cleanLoc)) {
+  } else if (city === 'trivandrum') {
     locRegexStr = '(trivandrum|thiruvananthapuram|tvm)';
-  } else if (/calicut|kozhikode/i.test(cleanLoc)) {
+  } else if (city === 'calicut') {
     locRegexStr = '(calicut|kozhikode)';
-  } else if (/vadakara|vatakara/i.test(cleanLoc)) {
+  } else if (city === 'vadakara') {
     locRegexStr = '(vadakara|vatakara)';
-  } else if (/thrissur|tsr/i.test(cleanLoc)) {
+  } else if (city === 'thrissur') {
     locRegexStr = '(thrissur|tsr)';
+  } else if (city === 'mg road') {
+    locRegexStr = 'mg[\\s\\.]*road';
   }
 
-  const prefixRegex = isZ 
-    ? '^(z|zorucci)[\\.\\-\\s]*' 
-    : '^(sg|g|suitor\\s*guy|grooms)?[\\.\\-\\s]*';
+  let prefixRegex;
+  if (brand === 'bb') {
+    prefixRegex = '^(bb|b|brides\\s*berry|bridesberry)[\\.\\-\\s]*';
+  } else if (brand === 'z') {
+    prefixRegex = '^(z|zr|zor+uc+i)[\\.\\-\\s]*';
+  } else if (brand === 'sg') {
+    prefixRegex = MULTI_BRAND_CITIES.has(city)
+      ? '^(sg|g|suitor\\s*guy|grooms)[\\.\\-\\s]*'
+      : '^(sg|g|suitor\\s*guy|grooms)?[\\.\\-\\s]*';
+  } else {
+    prefixRegex = '^';
+  }
 
   const fullRegexPattern = `${prefixRegex}${locRegexStr}$`;
 

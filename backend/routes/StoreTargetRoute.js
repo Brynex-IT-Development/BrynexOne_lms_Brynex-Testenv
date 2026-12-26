@@ -52,24 +52,16 @@ function computeTargetSummary(weekRanges, weeklyTargets, todayDate) {
   return { totalMTD, wtdTarget, dailyTarget, currentWeek, mtdAchievableSoFar };
 }
 
+import { extractStoreBrand, canonicalCity } from '../lib/storeCanonical.js';
+
 export function normalizeStoreKey(storeName) {
   if (!storeName) return '';
   const trimmed = String(storeName).trim();
   if (trimmed.toLowerCase() === 'all') return 'all';
-  const isZ = /^z/i.test(trimmed);
-  let loc = trimmed
-    .replace(/^(sg|g|z|zorucci|suitor guy|grooms)[\.\-\s]*/i, '')
-    .replace(/\d+$/g, '')
-    .trim();
-  loc = loc
-    .replace(/\bedap{1,3}a?l{1,3}[yi]\b/i, 'edappally')
-    .replace(/\bedap{1,3}a?l\b/i, 'edappal')
-    .replace(/\bkottaka?l\b/i, 'kottakkal')
-    .replace(/\bperinthalman+a\b/i, 'perinthalmanna')
-    .replace(/\bkalpeta\b/i, 'kalpetta')
-    .replace(/\bmanjer[yi]\b/i, 'manjeri');
-  const cleanLoc = loc.toLowerCase().replace(/[^a-z0-9]/g, '');
-  return `${isZ ? 'z' : 'g'}_${cleanLoc}`;
+  const brand = extractStoreBrand(trimmed);
+  const city = canonicalCity(trimmed).replace(/[^a-z0-9]/g, '');
+  const prefix = brand === 'bb' ? 'bb' : brand === 'z' ? 'z' : brand === 'sg' ? 'sg' : 'unbranded';
+  return `${prefix}_${city}`;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -356,10 +348,13 @@ router.get('/weeks-configuration', MiddilWare, async (req, res) => {
       StoreTarget.find({ month, year }).lean()
     ]);
 
-    // Create a map of store target documents by store name
+    // Create a map of store target documents by exact store name AND brand-safe canonical key
     const targetsByStore = {};
+    const targetsByKey = {};
     targets.forEach(t => {
       targetsByStore[t.storeName] = t;
+      const key = normalizeStoreKey(t.storeName);
+      if (key && !targetsByKey[key]) targetsByKey[key] = t;
     });
 
     const globalDoc = targetsByStore['All'] || null;
@@ -372,7 +367,7 @@ router.get('/weeks-configuration', MiddilWare, async (req, res) => {
     // Map each active store to its configuration
     const storesList = branches.map(branch => {
       const storeName = branch.workingBranch;
-      const storeDoc = targetsByStore[storeName];
+      const storeDoc = targetsByStore[storeName] || targetsByKey[normalizeStoreKey(storeName)];
 
       const weekRanges = {
         1: storeDoc?.weekRanges?.[1] || globalDoc?.weekRanges?.[1] || 'Select Days',
@@ -466,25 +461,8 @@ router.get('/', MiddilWare, async (req, res) => {
 
 function canonStoreKey(raw) {
   if (!raw) return "";
-  if (raw === "All") return "All";
-  let s = String(raw).toLowerCase().trim();
-  let isZ = s.startsWith('z') || s.startsWith('zorucci');
-  let clean = s.replace(/^(sg|g|z)[\.\-\s]*/i, '')
-               .replace(/^suitor\s*guy\s*/i, '')
-               .replace(/^zorucci\s*/i, '')
-               .replace(/\d+$/g, '')
-               .replace(/[^a-z0-9]/g, '');
-  if (clean.includes('edappally') || clean.includes('edapally') || clean.includes('edapaly')) clean = 'edappally';
-  else if (clean.includes('edappal') || clean.includes('edapal')) clean = 'edappal';
-  else if (clean.includes('perinthalmanna') || clean.includes('perinthalmana')) clean = 'perinthalmanna';
-  else if (clean.includes('kottakkal') || clean.includes('kottakal')) clean = 'kottakkal';
-  else if (clean.includes('kalpetta') || clean.includes('kalpeta')) clean = 'kalpetta';
-  else if (clean.includes('manjeri') || clean.includes('manjery')) clean = 'manjeri';
-  else if (clean.includes('vadakara') || clean.includes('vatakara')) clean = 'vadakara';
-  else if (clean.includes('calicut') || clean.includes('kozhikode')) clean = 'calicut';
-  else if (clean.includes('trivandrum') || clean.includes('thiruvananthapuram')) clean = 'trivandrum';
-  else if (clean.includes('mgroad') || clean.includes('mg_road')) clean = 'mgroad';
-  return (isZ ? 'z_' : 'sg_') + clean;
+  if (String(raw).trim().toLowerCase() === "all") return "All";
+  return normalizeStoreKey(raw);
 }
 
 function staffCanon(name) {

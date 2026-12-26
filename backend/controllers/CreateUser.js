@@ -502,6 +502,13 @@ export const flutterLogin = async (req, res) => {
               'G.KALPETTA': '717',
               'G.KANNUR': '716',
               'G.MG ROAD': '718',
+              'SG MG ROAD': '718',
+              'SUITOR GUY MG ROAD': '718',
+              'BB MG ROAD': '155',
+              'BB.MG ROAD': '155',
+              'B-MG ROAD': '155',
+              'BRIDES BERRY MG ROAD': '155',
+              'BRIDESBERRY MG ROAD': '155',
               'DAPPR SQUAD': '555',
               'OFFICE': '102',
               'PRODUCTION': '101',
@@ -1635,9 +1642,9 @@ export const appSignUp = async (req, res) => {
       });
     }
 
-    // Resolve branch & locCode details if supplied
+    // Resolve branch & locCode details if supplied (never default to '100' which is Z- Edappal!)
     let resolvedBranch = workingBranch || 'Default Store';
-    let resolvedLocCode = locCode || ['100'];
+    let resolvedLocCode = locCode || [];
 
     const targetBranchId = branchId || (Array.isArray(branches) && branches.length > 0 ? branches[0] : null);
     if (targetBranchId) {

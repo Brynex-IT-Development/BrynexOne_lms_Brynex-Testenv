@@ -801,19 +801,21 @@ export const getAllAppRegisteredEmployees = async (req, res) => {
       if (['all stores', 'all store', 'office', 'production', 'warehouse', 'dappr squad', 'dapper squad'].includes(trimmed)) {
         return trimmed;
       }
-      const isZ = trimmed.includes('zorucci') || trimmed.includes('orucci') || /^z[\.\-\s]/i.test(trimmed) || /^z$/i.test(trimmed);
+      const isBB = /brides\s*berry|bridesberry/i.test(trimmed) || /^(?:b|bb)[\.\-\s]/i.test(trimmed) || /^bb(?=[a-z])/i.test(trimmed);
+      const isZ = !isBB && (/zor+uc+i|or+uc+i/i.test(trimmed) || /^(?:z|zr)[\.\-\s]/i.test(trimmed) || /^z$/i.test(trimmed));
+      const isSG = !isBB && !isZ && (/suitor|grooms/i.test(trimmed) || /^(?:sg|g)[\.\-\s]/i.test(trimmed));
       let loc = trimmed
-        .replace(/^(?:(?:zorucci|orucci|suitor\s+guy|grooms|sg|g|z)[\.\-\s]*)+/i, '')
+        .replace(/^(?:(?:brides\s*berry|bridesberry|zor+uc+i|or+uc+i|suitor\s+guy|grooms|bb|b|sg|zr|g|z)[\.\-\s]*)+/i, '')
         .replace(/\d+$/g, '')
         .trim()
-        .replace(/\b(?:zorucci|orucci|suitor\s+guy|grooms)\b/gi, '')
+        .replace(/\b(?:brides\s*berry|bridesberry|zor+uc+i|or+uc+i|suitor\s+guy|grooms)\b/gi, '')
         .replace(/\s+/g, ' ')
         .trim()
         .replace(/\bedap{1,3}a?l{1,3}[yi]\b/i, 'edappally')
         .replace(/\bedap{1,3}a?l\b/i, 'edappal')
-        .replace(/\bkottaka?l\b/i, 'kottakkal')
+        .replace(/\bkotta?k+a?l\b/i, 'kottakkal')
         .replace(/\bperinthalman+a\b/i, 'perinthalmanna')
-        .replace(/\bkalpeta\b/i, 'kalpetta')
+        .replace(/\bkalpet+a\b/i, 'kalpetta')
         .replace(/\bmanjer[yi]\b/i, 'manjeri')
         .replace(/\b(?:kozhikode|calicut)\b/i, 'calicut')
         .replace(/\bchavakka?d\b/i, 'chavakkad')
@@ -821,11 +823,12 @@ export const getAllAppRegisteredEmployees = async (req, res) => {
         .replace(/\bthrissur\b/i, 'thrissur')
         .replace(/\b(?:trivandrum|thiruvananthapuram)\b/i, 'trivandrum')
         .replace(/\bpalakkad\b/i, 'palakkad')
-        .replace(/\b(?:vatakara|vadakara)\b/i, 'vatakara')
+        .replace(/\b(?:vatakara|vadakara)\b/i, 'vadakara')
         .replace(/\bkannur\b/i, 'kannur')
         .replace(/\bkottayam\b/i, 'kottayam')
         .replace(/\bmg\s*road\b/i, 'mg road');
-      return `${isZ ? 'z' : 'sg'} ${loc}`.trim();
+      const brandPrefix = isBB ? 'bb' : isZ ? 'z' : isSG ? 'sg' : 'unbranded';
+      return `${brandPrefix} ${loc}`.trim();
     };
 
     const cleanSearch = search.replace(/\s+/g, '');

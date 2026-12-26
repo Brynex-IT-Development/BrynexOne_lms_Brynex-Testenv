@@ -402,7 +402,14 @@ export const syncWalkinStatuses = async (overrideDateFrom = null, overrideDateTo
                         phoneConds.push({ contact: { $regex: regexStr } });
                     }
 
-                    const orList = [...globalInvoiceConds];
+                    const orList = [];
+                    if (globalInvoiceConds.length > 0) {
+                        if (storeOrCond.length > 0) {
+                            orList.push({ $and: [{ $or: storeOrCond }, { $or: globalInvoiceConds }] });
+                        } else {
+                            orList.push({ $or: globalInvoiceConds });
+                        }
+                    }
                     if (phoneConds.length > 0) {
                         if (storeOrCond.length > 0) {
                             orList.push({ $and: [{ $or: storeOrCond }, { $or: phoneConds }] });

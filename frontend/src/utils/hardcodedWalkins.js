@@ -32,7 +32,10 @@ export const normalizeStoreKey = (rawName) => {
   if (!rawName) return "";
   let formatted = formatStoreDisplayName(rawName);
   if (/trissur/i.test(rawName)) formatted = "SG Thrissur";
-  if (/mg\s*road/i.test(rawName)) formatted = "SG MG Road";
+  if (/mg\s*road/i.test(rawName)) {
+    const isBB = /brides\s*berry|bridesberry|^(?:b|bb)[\.\-\s]|^bb(?=[a-z])/i.test(String(rawName).trim());
+    formatted = isBB ? "BB MG Road" : "SG MG Road";
+  }
   if (/perinthalmana/i.test(rawName)) formatted = formatted.replace(/Perinthalmana/i, "Perinthalmanna");
   return formatted;
 };

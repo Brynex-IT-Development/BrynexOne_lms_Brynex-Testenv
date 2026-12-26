@@ -121,6 +121,7 @@ const HARDCODED_STORES = [
     'G.Palakkad', 'G.Perinthalmanna', 'G.Perumbavoor', 'G.Thrissur', 'G-Trivandrum',
     'G.Vadakara',
     'Z-Edapally1', 'Z- Edappal', 'Z.Kottakkal', 'Z.Perinthalmanna',
+    'BB MG Road',
     'Dappr Squad', 'office', 'production', 'WAREHOUSE'
 ];
 
@@ -3258,7 +3259,7 @@ const sortStoresGThenZ = (a, b) => {
         const storeLower = (formData.store || '').toLowerCase().trim();
 
         if (storeLower) {
-            if (storeLower.includes('zorucci') || storeLower.startsWith('z')) {
+            if (storeLower.includes('zorucci') || storeLower.startsWith('z') || storeLower.includes('brides') || /^(?:b|bb)[\.\-\s]/i.test(storeLower)) {
                 options = [
                     'Lehenga', 'Pakistani Lehenga', 'Arabic Lehenga', 'Gown', 'Body Cons', 'Saree', 'Party Wear', 'Sharara', 'Peplum', 'Jewellery', 'Sale Products'
                 ];

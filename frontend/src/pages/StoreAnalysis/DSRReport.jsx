@@ -31,10 +31,9 @@ function norm(s) {
 }
 
 function locationKey(name) {
-  return norm(name)
-    .split(" ")
-    .filter((t) => t && !BRAND_TOKENS.has(t))
-    .join(" ");
+  if (!name) return "";
+  const formatted = formatStoreDisplayName(name);
+  return norm(formatted);
 }
 
 function getLocalDateString(date) {
@@ -494,13 +493,13 @@ function isEmployeeInStore(emp, targetStoreName, branchObj, branchesList = []) {
   if (normalizeForMatch(empBranch) === targetNorm || (targetWbNorm && normalizeForMatch(empBranch) === targetWbNorm)) return true;
   if (targetLocCode && ((typeof emp.locCode === "string" && emp.locCode === targetLocCode) || getBranchLocCode(empBranch, branchesList) === targetLocCode)) return true;
 
-  const isZ = /^z[.\-\s]/i.test(storeDisplay) || /zorucci/i.test(storeDisplay) || (branchObj && /^z/i.test(branchObj.workingBranch));
-  const isG = /^(?:g|sg)[.\-\s]/i.test(storeDisplay) || /suitor/i.test(storeDisplay) || /\bsg\b/i.test(storeDisplay) || (branchObj && (/^(?:g|sg)/i.test(branchObj.workingBranch) || /suitor/i.test(branchObj.workingBranch)));
-  const isBB = /^(?:b|bb)[.\-\s]/i.test(storeDisplay) || /bridesberry/i.test(storeDisplay) || /brides\s*berry/i.test(storeDisplay) || /\bbb\b/i.test(storeDisplay) || (branchObj && (/^(?:b|bb)/i.test(branchObj.workingBranch) || /bridesberry/i.test(branchObj.workingBranch)));
+  const isZ = /^(?:z|zr)[.\-\s]/i.test(storeDisplay) || /zor+uc+i|or+uc+i/i.test(storeDisplay) || (branchObj && (/^(?:z|zr)[.\-\s]/i.test(branchObj.workingBranch) || /zor+uc+i/i.test(branchObj.workingBranch)));
+  const isG = /^(?:g|sg)[.\-\s]/i.test(storeDisplay) || /suitor|grooms/i.test(storeDisplay) || /\bsg\b/i.test(storeDisplay) || (branchObj && (/^(?:g|sg)[.\-\s]/i.test(branchObj.workingBranch) || /suitor|grooms/i.test(branchObj.workingBranch)));
+  const isBB = /^(?:b|bb)[.\-\s]/i.test(storeDisplay) || /brides\s*berry|bridesberry/i.test(storeDisplay) || /\bbb\b/i.test(storeDisplay) || (branchObj && (/^(?:b|bb)[.\-\s]/i.test(branchObj.workingBranch) || /brides\s*berry|bridesberry/i.test(branchObj.workingBranch)));
 
-  const empIsZ = /^z[.\-\s]/i.test(empBranch) || /zorucci/i.test(empBranch);
-  const empIsG = /^(?:g|sg)[.\-\s]/i.test(empBranch) || /suitor/i.test(empBranch) || /guy/i.test(empBranch) || /\bsg\b/i.test(empBranch);
-  const empIsBB = /^(?:b|bb)[.\-\s]/i.test(empBranch) || /bridesberry/i.test(empBranch) || /brides\s*berry/i.test(empBranch) || /\bbb\b/i.test(empBranch);
+  const empIsZ = /^(?:z|zr)[.\-\s]/i.test(empBranch) || /zor+uc+i|or+uc+i/i.test(empBranch);
+  const empIsG = /^(?:g|sg)[.\-\s]/i.test(empBranch) || /suitor|grooms|\bguy\b/i.test(empBranch) || /\bsg\b/i.test(empBranch);
+  const empIsBB = /^(?:b|bb)[.\-\s]/i.test(empBranch) || /brides\s*berry|bridesberry/i.test(empBranch) || /\bbb\b/i.test(empBranch);
 
   if (isZ && (empIsG || empIsBB)) return false;
   if (isG && (empIsZ || empIsBB)) return false;
@@ -509,8 +508,14 @@ function isEmployeeInStore(emp, targetStoreName, branchObj, branchesList = []) {
   const s = (storeDisplay + " " + (branchObj?.workingBranch || "")).toLowerCase();
   const e = empBranch.toLowerCase();
 
-  if (/edap+al+y/i.test(s)) return /edap+al+y/i.test(e);
-  if (/edappal|edapal/i.test(s)) return /edap+al(?!y|ly)/i.test(e);
+  // Multi-brand cities require matching brand (never mix unbranded or cross-brand staff)
+  const isMultiBrandCity = /edap+al+[yi]|edap+al(?![yi]|l[yi])|perinthalman+a|kotta?k+a?l|mg\s*road/i.test(s);
+  if (isMultiBrandCity && (isZ !== empIsZ || isG !== empIsG || isBB !== empIsBB)) {
+    return false;
+  }
+
+  if (/edap+al+[yi]/i.test(s)) return /edap+al+[yi]/i.test(e);
+  if (/edappal|edapal/i.test(s)) return /edap+al(?![yi]|l[yi])/i.test(e);
   if (/perinthalman+a/i.test(s)) return /perinthalman+a/i.test(e);
   if (/kotta?k+a?l/i.test(s)) return /kotta?k+a?l/i.test(e);
   if (/kottayam/i.test(s)) return /kottayam/i.test(e);
@@ -538,8 +543,11 @@ function normalizeForMatch(str) {
   if (!str) return "";
   return String(str)
     .toLowerCase()
+    .replace(/edap{1,3}a?l{1,3}[yi]\d*/g, "edappally")
     .replace(/[^a-z0-9]/g, "")
-    .replace(/^(suitorguy|grooms|zorucci|sg|g)/, "g")
+    .replace(/^(?:zor+uc+i|or+uc+i|zr(?=[a-z])|z(?=edap|perin|kottak))/, "z")
+    .replace(/^(?:bridesberry|bb|b(?=mgroad))/, "bb")
+    .replace(/^(?:suitorguy|grooms|sg|g)/, "g")
     .replace(/^dapper/, "dappr");
 }
 const STAFF_ALIAS_MAPPING = {

@@ -2,6 +2,8 @@ import mongoose from "mongoose";
 import BranchAudit from "../model/BranchAudit.js";
 import Branch from "../model/Branch.js";
 import Admin from "../model/Admin.js";
+import { getAccessibleStoreIds, isFullAccessAdmin } from "../lib/permissions.js";
+import { getBrandAwareStoreAliases } from "../lib/storeCanonical.js";
 
 const toISODate = (value = new Date()) => {
   const d = new Date(value);
@@ -196,10 +198,27 @@ export const getBranchAudits = async (req, res) => {
       };
     }
 
-    if (store && store !== "All") query.store = store;
+    if (store && store !== "All") {
+      query.store = store;
+    }
+    if (req.admin?.userId && !isFullAccessAdmin(req.admin?.role)) {
+      const accessibleStoreIds = await getAccessibleStoreIds(req.admin.userId);
+      const accessibleBranches = await Branch.find({ _id: { $in: accessibleStoreIds } }).lean();
+      const allowedNames = new Set();
+      accessibleBranches.forEach((b) => {
+        getBrandAwareStoreAliases(b.workingBranch, b.locCode).forEach((alias) => allowedNames.add(alias));
+      });
+      const storeScope = {
+        $or: [
+          { storeId: { $in: accessibleStoreIds } },
+          { store: { $in: Array.from(allowedNames) } },
+        ],
+      };
+      query.$and = [...(query.$and || []), storeScope];
+    }
     if (search.trim()) {
       query.$and = [
-        query.$and ? { $and: query.$and } : {},
+        ...(query.$and || []),
         {
           $or: [
             { store: { $regex: search.trim(), $options: "i" } },

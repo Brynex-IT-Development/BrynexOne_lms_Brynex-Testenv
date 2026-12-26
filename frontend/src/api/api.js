@@ -132,18 +132,18 @@ export const formatStoreDisplayName = (rawName) => {
     return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
   }
 
-  const isZ = lower.includes('zorucci') || lower.includes('orucci') || /^z[\.\-\s]/i.test(trimmed) || /^z$/i.test(trimmed);
-  const isBB = lower.includes('bridesberry') || lower.includes('brides berry') || /^(?:b|bb)[\.\-\s]/i.test(trimmed) || /^(?:b|bb)$/i.test(trimmed);
+  const isZ = /zor+uc+i|or+uc+i/i.test(lower) || /^(?:z|zr)[\.\-\s]/i.test(trimmed) || /^(?:z|zr)$/i.test(trimmed);
+  const isBB = /brides\s*berry|bridesberry/i.test(lower) || /^(?:b|bb)[\.\-\s]/i.test(trimmed) || /^bb(?=[a-z])/i.test(trimmed) || /^(?:b|bb)$/i.test(trimmed);
 
-  // Strip all repeated leading brand prefixes (e.g. "SG SUITOR GUY", "Z ORUCCI", "SG", "Z", "BB", etc.)
+  // Strip all repeated leading brand prefixes (e.g. "SG SUITOR GUY", "Z ORUCCI", "ZR", "SG", "Z", "BB", etc.)
   let loc = trimmed
-    .replace(/^(?:(?:zorucci|orucci|suitor\s+guy|grooms|brides\s*berry|bb|b|sg|g|z)[\.\-\s]*)+/i, '')
+    .replace(/^(?:(?:zor+uc+i|or+uc+i|suitor\s+guy|grooms|brides\s*berry|bridesberry|bb|b|sg|zr|g|z)[\.\-\s]*)+/i, '')
     .replace(/\d+$/g, '')
     .trim();
 
   // Strip any remaining standalone brand tokens within loc
   loc = loc
-    .replace(/\b(?:zorucci|orucci|suitor\s+guy|grooms|brides\s*berry|bridesberry)\b/gi, '')
+    .replace(/\b(?:zor+uc+i|or+uc+i|suitor\s+guy|grooms|brides\s*berry|bridesberry)\b/gi, '')
     .replace(/\s+/g, ' ')
     .trim();
 

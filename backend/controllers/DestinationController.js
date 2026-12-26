@@ -1015,28 +1015,37 @@ export const getAccessibleEmployees = async (req, res) => {
         }
 
         const targetStoreIds = targetBranches.map(b => b._id.toString());
-        const targetLocCodes = targetBranches.map(b => b.locCode).filter(Boolean);
+        const targetLocCodes = targetBranches.map(b => String(b.locCode || '').trim()).filter(Boolean);
 
         // 1. Gather all active records from Employee (employeedata collection)
+        // Trust explicit storeId when present so cross-brand departments never leak
         const allEmpData = await Employee.find({ status: { $ne: 'Inactive' } }).lean();
         const matchedEmpData = allEmpData.filter(e => {
-            if (e.storeId && targetStoreIds.includes(e.storeId.toString())) return true;
+            if (e.storeId) {
+                return targetStoreIds.includes(e.storeId.toString());
+            }
             return targetBranches.some(b => isBranchMatchingDeptOrWorkingBranch(b, e.department));
         });
 
         // 2. Gather all matching records from User collection
         const allUsers = await User.find({}).lean();
         const matchedUsers = allUsers.filter(u => {
-            const loc = Array.isArray(u.locCode) ? u.locCode : [u.locCode];
-            if (loc.some(l => targetLocCodes.includes(l)) && u.locCode !== '700') return true;
+            const loc = (Array.isArray(u.locCode) ? u.locCode : [u.locCode])
+                .flatMap(v => (typeof v === 'string' ? v.split(',') : [v]))
+                .map(v => (v !== undefined && v !== null ? String(v).trim() : ''))
+                .filter(Boolean);
+            if (loc.some(l => targetLocCodes.includes(l))) return true;
             return targetBranches.some(b => isBranchMatchingDeptOrWorkingBranch(b, u.workingBranch));
         });
 
         // 3. Gather store/cluster admins assigned to the target branches
+        // Trust explicit branches[] when present
         const allAdmins = await Admin.find({ isActive: { $ne: false } }).lean();
         const matchedAdmins = allAdmins.filter(a => {
             if (['store_admin', 'cluster_admin'].includes(a.role)) {
-                if (a.branches && a.branches.some(br => targetStoreIds.includes(br.toString()))) return true;
+                if (a.branches && a.branches.length > 0) {
+                    return a.branches.some(br => targetStoreIds.includes(br.toString()));
+                }
                 return targetBranches.some(b => isBranchMatchingDeptOrWorkingBranch(b, a.workingBranch));
             }
             return false;

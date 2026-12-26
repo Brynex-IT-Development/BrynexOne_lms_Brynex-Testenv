@@ -118,10 +118,10 @@ function getBranchLocationId(workingBranch) {
       if (stripped.startsWith("b") || stripped.startsWith("bb") || stripped.startsWith("brides")) {
         if (city.includes("mgroad")) return "26";
       }
-      if (stripped.startsWith("z") || stripped.startsWith("g") || stripped.startsWith("sg") || stripped.startsWith("suitor") || stripped.startsWith("grooms") || stripped.startsWith("zorucci")) {
-        if ((stripped.startsWith("z") || stripped.startsWith("zorucci")) && city.includes("edappal")) return city.includes("edappally") ? "1" : "6";
-        if ((stripped.startsWith("z") || stripped.startsWith("zorucci")) && city.includes("perinthalman")) return "7";
-        if ((stripped.startsWith("z") || stripped.startsWith("zorucci")) && city.includes("kottakkal")) return "8";
+      if (stripped.startsWith("z") || stripped.startsWith("g") || stripped.startsWith("sg") || stripped.startsWith("suitor") || stripped.startsWith("grooms") || stripped.startsWith("zorucci") || stripped.startsWith("zorrucci")) {
+        if ((stripped.startsWith("z") || stripped.startsWith("zorucci") || stripped.startsWith("zorrucci")) && /edap{1,2}al/.test(city)) return /edap{1,2}ally/.test(city) ? "1" : "6";
+        if ((stripped.startsWith("z") || stripped.startsWith("zorucci") || stripped.startsWith("zorrucci")) && city.includes("perinthalman")) return "7";
+        if ((stripped.startsWith("z") || stripped.startsWith("zorucci") || stripped.startsWith("zorrucci")) && /kottak?al/.test(city)) return "8";
         return locId;
       }
     }
@@ -167,7 +167,13 @@ const STORE_TO_LOC_CODE = {
   "sgkannur": "716",
   "gmgroad": "718",
   "sgmgroad": "718",
-  "bbmgroad": "155"
+  "bbmgroad": "155",
+  "bridesberrymgroad": "155",
+  "zorucciedappally": "144",
+  "zorucciedapally": "144",
+  "zorucciedappal": "100",
+  "zorucciperinthalmanna": "133",
+  "zoruccikottakkal": "122"
 };
 
 function getBranchLocCode(workingBranch, branchesList) {
@@ -554,15 +560,17 @@ function isStoreOrBranchName(name, branchesList = []) {
 function getAbbreviation(fullName) {
   const normName = String(fullName || "").toLowerCase().trim();
   let prefix = "";
-  if (normName.includes("zorucci") || normName.startsWith("z-") || normName.startsWith("z.") || normName.startsWith("z ")) {
+  if (normName.includes("bridesberry") || normName.includes("brides berry") || /^(?:b|bb)[\.\-\s]/i.test(normName)) {
+    prefix = "BB-";
+  } else if (normName.includes("zorucci") || normName.includes("zorrucci") || normName.startsWith("z-") || normName.startsWith("z.") || normName.startsWith("z ")) {
     prefix = "Z-";
   } else if (normName.includes("suitor guy") || normName.includes("sg") || normName.startsWith("sg-") || normName.startsWith("sg.") || normName.startsWith("sg ") || normName.startsWith("g-") || normName.startsWith("g.") || normName.startsWith("g ") || normName.includes("grooms")) {
     prefix = "SG-";
   }
   
   const clean = fullName
-    .replace(/^(zorucci|suitor guy|grooms|sg|g|z)[\.\-\s]*/i, "")
-    .replace(/zorucci|suitor guy|grooms|sg|g\s+|z\s+/i, "")
+    .replace(/^(brides\s*berry|bridesberry|zor+uc+i|suitor guy|grooms|bb|sg|g|z|b)[\.\-\s]*/i, "")
+    .replace(/brides\s*berry|bridesberry|zor+uc+i|suitor guy|grooms|bb\s+|sg|g\s+|z\s+/i, "")
     .trim()
     .toUpperCase();
   
