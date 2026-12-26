@@ -4216,9 +4216,11 @@ const DSRReport = () => {
       total += mergedFtdList.reduce((sum, item) => sum + (item.totalValue || 0), 0);
 
       if (funnelView === "Consolidated") {
-        const locCode = b.locCode;
-        if (locCode && salesData.byBranch?.[locCode]) {
-          total += salesData.byBranch[locCode].totalValue || 0;
+        const locCode = b.locCode || getBranchLocCode(b.workingBranch, branches);
+        const storeKeyVal = normalizeForMatch(b.workingBranch);
+        const ftdSale = (locCode && salesData.ftd?.[locCode]) || salesData.ftd?.[storeKeyVal];
+        if (ftdSale) {
+          total += ftdSale.value || 0;
         }
       }
     });
@@ -4247,9 +4249,11 @@ const DSRReport = () => {
       total += mergedPeriodList.reduce((sum, item) => sum + (item.totalValue || 0), 0);
 
       if (funnelView === "Consolidated") {
-        const locCode = b.locCode;
-        if (locCode && salesData.byBranch?.[locCode]) {
-          total += salesData.byBranch[locCode].totalValue || 0;
+        const locCode = b.locCode || getBranchLocCode(b.workingBranch, branches);
+        const storeKeyVal = normalizeForMatch(b.workingBranch);
+        const periodSale = (locCode && salesData.period?.[locCode]) || salesData.period?.[storeKeyVal];
+        if (periodSale) {
+          total += periodSale.value || 0;
         }
       }
     });

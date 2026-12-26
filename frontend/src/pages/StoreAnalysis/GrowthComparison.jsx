@@ -654,6 +654,8 @@ const GrowthComparison = () => {
   const [lyWalkinCounts, setLyWalkinCounts] = useState({});
   const [tyPerformance, setTyPerformance] = useState({});
   const [lyPerformance, setLyPerformance] = useState({});
+  const [tySalesSummary, setTySalesSummary] = useState({});
+  const [lySalesSummary, setLySalesSummary] = useState({});
   const [loading, setLoading] = useState(false);
   const [storeWeekRanges, setStoreWeekRanges] = useState(() => {
     try { return JSON.parse(localStorage.getItem("storeWeekRanges") || "{}"); } catch { return {}; }
@@ -855,7 +857,7 @@ const GrowthComparison = () => {
           }
         }
 
-        const [tyWalkinRes, lyWalkinRes, tyResults, lyResults] = await Promise.all([
+        const [tyWalkinRes, lyWalkinRes, tyResults, lyResults, tySalesRes, lySalesRes] = await Promise.all([
           fetch(`${baseUrl.baseUrl}api/walkin/list?startDate=${tyStart}&endDate=${tyEnd}`, {
             headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }
           }).catch(() => null),
@@ -864,6 +866,12 @@ const GrowthComparison = () => {
           }).catch(() => null),
           runWithConcurrencyLimit(tyTasks, 10),
           runWithConcurrencyLimit(lyTasks, 10),
+          fetch(`${baseUrl.baseUrl}api/brynex/shoe-sales/summary?fromDate=${tyStart}&toDate=${tyEnd}`)
+            .then(r => r.ok ? r.json() : { stores: [] })
+            .catch(() => ({ stores: [] })),
+          fetch(`${baseUrl.baseUrl}api/brynex/shoe-sales/summary?fromDate=${lyStart}&toDate=${lyEnd}`)
+            .then(r => r.ok ? r.json() : { stores: [] })
+            .catch(() => ({ stores: [] })),
         ]);
 
         if (cancelled) return;
@@ -918,6 +926,24 @@ const GrowthComparison = () => {
 
         setTyPerformance(tyMap);
         setLyPerformance(lyMap);
+
+        const buildSalesMap = (json) => {
+          const map = {};
+          const stores = Array.isArray(json?.stores) ? json.stores : [];
+          stores.forEach((s) => {
+            const lc = String(s.locCode || "");
+            if (!lc) return;
+            const total = s.total || {};
+            map[lc] = {
+              value: Number(total.value || 0),
+              bills: Number(total.bills || 0),
+              qty: Number(total.qty || 0),
+            };
+          });
+          return map;
+        };
+        setTySalesSummary(buildSalesMap(tySalesRes));
+        setLySalesSummary(buildSalesMap(lySalesRes));
 
       } catch (err) {
         console.error("Error fetching YoY walkins and performance for comparison:", err);
@@ -1004,12 +1030,18 @@ const GrowthComparison = () => {
 
       // API property mapping from GetPerformanceStaffReportWithCancel:
       // totalValue = Sales Value (Rupees), total_Number_Of_Bill = Bill Count, totalQuantity = Qty
-      const tyVal = Math.round(tyLocList.reduce((sum, item) => sum + (item.totalValue || 0), 0));
-      const lyVal = Math.round(lyLocList.reduce((sum, item) => sum + (item.totalValue || 0), 0));
-      const tyBill = tyLocList.reduce((sum, item) => sum + (item.total_Number_Of_Bill || 0), 0);
-      const lyBill = lyLocList.reduce((sum, item) => sum + (item.total_Number_Of_Bill || 0), 0);
-      const tyQty = tyLocList.reduce((sum, item) => sum + (item.totalQuantity || 0), 0);
-      const lyQty = lyLocList.reduce((sum, item) => sum + (item.totalQuantity || 0), 0);
+      const locCode = String(b.locCode || (locId === "26" ? "155" : ""));
+      const isBridesberryMGRoad = locId === "26" || locCode === "155";
+      const includePosSales = isConsolidated || isBridesberryMGRoad;
+      const tyPos = includePosSales && locCode ? (tySalesSummary[locCode] || { value: 0, bills: 0, qty: 0 }) : { value: 0, bills: 0, qty: 0 };
+      const lyPos = includePosSales && locCode ? (lySalesSummary[locCode] || { value: 0, bills: 0, qty: 0 }) : { value: 0, bills: 0, qty: 0 };
+
+      const tyVal = Math.round(tyLocList.reduce((sum, item) => sum + (item.totalValue || 0), 0) + (tyPos.value || 0));
+      const lyVal = Math.round(lyLocList.reduce((sum, item) => sum + (item.totalValue || 0), 0) + (lyPos.value || 0));
+      const tyBill = tyLocList.reduce((sum, item) => sum + (item.total_Number_Of_Bill || 0), 0) + (tyPos.bills || 0);
+      const lyBill = lyLocList.reduce((sum, item) => sum + (item.total_Number_Of_Bill || 0), 0) + (lyPos.bills || 0);
+      const tyQty = tyLocList.reduce((sum, item) => sum + (item.totalQuantity || 0), 0) + (tyPos.qty || 0);
+      const lyQty = lyLocList.reduce((sum, item) => sum + (item.totalQuantity || 0), 0) + (lyPos.qty || 0);
 
       return {
         sl: index + 1,
@@ -1028,7 +1060,7 @@ const GrowthComparison = () => {
     return activeList.sort(sortStoresGThenZ).filter((row) =>
       row.name.toLowerCase().includes(searchQuery.toLowerCase())
     );
-  }, [branches, selectedClusters, selectedStores, clusters, tyWalkinCounts, lyWalkinCounts, tyPerformance, lyPerformance, searchQuery, activeTab, customStartDate, customEndDate, storeWeekRanges, isConsolidated]);
+  }, [branches, selectedClusters, selectedStores, clusters, tyWalkinCounts, lyWalkinCounts, tyPerformance, lyPerformance, tySalesSummary, lySalesSummary, searchQuery, activeTab, customStartDate, customEndDate, storeWeekRanges, isConsolidated]);
 
   // Reset to page 1 when search, cluster, store, tab, or consolidated mode changes
   useEffect(() => { setCurrentPage(1); }, [searchQuery, selectedClusters, selectedStores, activeTab, isConsolidated]);

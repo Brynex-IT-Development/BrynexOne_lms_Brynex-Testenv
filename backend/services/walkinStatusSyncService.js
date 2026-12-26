@@ -3,6 +3,11 @@ import Branch from '../model/Branch.js';
 import Walkin from '../model/Walkin.js';
 import CronLog from '../model/CronLog.js';
 import { normalizePhone } from '../utils/normalizePhone.js';
+import {
+    isBridesberryStore,
+    fetchBridesberryBookings,
+    fetchBridesberryReturns,
+} from './bridesberrySalesService.js';
 
 let isSyncInProgress = false;
 
@@ -243,13 +248,27 @@ export const syncWalkinStatuses = async (overrideDateFrom = null, overrideDateTo
                     }
                 };
 
+                const isBridesberry = isBridesberryStore(locCode, workingBranch);
+
                 const [bookings, rentouts, returns, deletes, shoeBilled, shoeBillReturned] = await Promise.all([
                     fetchListSafe(bookingUrl, 'Booking'),
                     fetchListSafe(rentoutUrl, 'Rentout'),
                     fetchListSafe(returnUrl, 'Return'),
                     fetchListSafe(deleteUrl, 'Delete'),
-                    fetchListSafe(shoeBilledUrl, 'ShoeBilled'),
-                    fetchListSafe(shoeBillReturnedUrl, 'ShoeBillReturned')
+                    isBridesberry
+                        ? fetchBridesberryBookings({ fromDate: dateFrom, toDate: dateTo, locCode }).catch((err) => {
+                            console.warn(`⚠️ [Walkin Status Sync] Failed to fetch JewelleryBilled for branch ${locCode}:`, err.message);
+                            errorsList.push({ branch: locCode, type: 'JewelleryBilled', error: err.message });
+                            return [];
+                        })
+                        : fetchListSafe(shoeBilledUrl, 'ShoeBilled'),
+                    isBridesberry
+                        ? fetchBridesberryReturns({ fromDate: dateFrom, toDate: dateTo, locCode }).catch((err) => {
+                            console.warn(`⚠️ [Walkin Status Sync] Failed to fetch JewelleryBillReturned for branch ${locCode}:`, err.message);
+                            errorsList.push({ branch: locCode, type: 'JewelleryBillReturned', error: err.message });
+                            return [];
+                        })
+                        : fetchListSafe(shoeBillReturnedUrl, 'ShoeBillReturned')
                 ]);
 
                 console.log(`📊 [Walkin Status Sync] locCode ${locCode}: Bookings = ${bookings.length}, Rentouts = ${rentouts.length}, Returns = ${returns.length}, Deletes = ${deletes.length}, ShoeBilled = ${shoeBilled.length}, ShoeBillReturned = ${shoeBillReturned.length}`);

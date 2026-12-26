@@ -692,17 +692,110 @@ app.use('/api/customization-attributions', CustomizationAttributionRouter)
 app.use('/api/performance', PerformanceRouter)
 app.use('/api/external', ExternalIntegrationRouter)
 
+import {
+  BRIDESBERRY_MG_ROAD_LOC_CODE,
+  fetchBridesberryBookings,
+  fetchBridesberryReturns,
+  getBridesberrySummary,
+  getBridesberryBySalesperson,
+  mergeSalesSummaries,
+  mergeSalesBySalesperson,
+} from './services/bridesberrySalesService.js';
+
+/* =================================================
+   ✅ PROXY: GET /api/bridesberry/jewellery-sales/summary
+   -> Forwards to https://jewels.brynexapparels.in/api/external/jewellery-sales/summary
+================================================== */
+app.get('/api/bridesberry/jewellery-sales/summary', async (req, res) => {
+  try {
+    const { fromDate, toDate, locCode } = req.query;
+    const effectiveLocCode =
+      locCode && locCode !== 'undefined' ? String(locCode) : BRIDESBERRY_MG_ROAD_LOC_CODE;
+    const summary = await getBridesberrySummary({ fromDate, toDate, locCode: effectiveLocCode });
+    return res.status(200).json(summary);
+  } catch (err) {
+    console.error('❌ /api/bridesberry/jewellery-sales/summary error:', err.message);
+    return res.status(200).json({ stores: [], grandTotal: {} });
+  }
+});
+
+/* =================================================
+   ✅ PROXY: GET /api/bridesberry/jewellery-sales/:type
+   -> Supports bookings, returns, and by-salesperson for Brides Berry MG Road
+================================================== */
+app.get('/api/bridesberry/jewellery-sales/:type', async (req, res) => {
+  try {
+    const { type } = req.params;
+    const { fromDate, toDate, locCode, storeName, branch, warehouse } = req.query;
+
+    if (!['bookings', 'returns', 'by-salesperson'].includes(type)) {
+      return res.status(400).json({ message: 'Invalid type. Use bookings, returns, or by-salesperson.' });
+    }
+
+    const effectiveLocCode =
+      locCode && locCode !== 'undefined' ? String(locCode) : BRIDESBERRY_MG_ROAD_LOC_CODE;
+
+    if (type === 'bookings') {
+      const data = await fetchBridesberryBookings({ fromDate, toDate, locCode: effectiveLocCode, storeName, branch, warehouse });
+      return res.status(200).json(data);
+    }
+    if (type === 'returns') {
+      const data = await fetchBridesberryReturns({ fromDate, toDate, locCode: effectiveLocCode, storeName, branch, warehouse });
+      return res.status(200).json(data);
+    }
+    const data = await getBridesberryBySalesperson({ fromDate, toDate, locCode: effectiveLocCode });
+    return res.status(200).json(data);
+  } catch (err) {
+    const { type } = req.params;
+    console.error(`❌ /api/bridesberry/jewellery-sales/${type} error:`, err.message);
+    if (type === 'by-salesperson') {
+      return res.status(200).json({ salespersons: [], grandTotal: {} });
+    }
+    return res.status(200).json([]);
+  }
+});
+
 /* =================================================
    ✅ PROXY: GET /api/brynex/shoe-sales/summary
    -> Forwards to https://backend.brynex.com/api/external/shoe-sales/summary
-   -> Returns pre-aggregated shoe/shirt data per store — no bookings/returns needed
+   -> Merges Brides Berry MG Road (locCode 155) jewellery sales (net of returns)
 ================================================== */
 app.get('/api/brynex/shoe-sales/summary', async (req, res) => {
   try {
     const { fromDate, toDate, locCode } = req.query;
+    const rawLoc = locCode && String(locCode).trim().toLowerCase() !== 'undefined' ? String(locCode).trim() : '';
+    const normalizedLocCode = rawLoc.toLowerCase() === 'all' ? '' : rawLoc;
+
+    if (normalizedLocCode === BRIDESBERRY_MG_ROAD_LOC_CODE) {
+      const bbSummary = await getBridesberrySummary({ fromDate, toDate, locCode: normalizedLocCode });
+      return res.status(200).json(bbSummary);
+    }
+
     let url = `https://backend.brynex.com/api/external/shoe-sales/summary?fromDate=${fromDate}&toDate=${toDate}`;
-    if (locCode) url += `&locCode=${locCode}`;
-    const { data } = await axios.get(url, { timeout: 15000 });
+    if (normalizedLocCode) url += `&locCode=${normalizedLocCode}`;
+
+    const fetchBrynex = axios
+      .get(url, { timeout: 15000 })
+      .then((r) => r.data)
+      .catch((err) => {
+        if (err.code === 'ECONNABORTED' || err.code === 'ETIMEDOUT') {
+          return { fromDate, toDate, locCode: normalizedLocCode || null, stores: [], grandTotal: {} };
+        }
+        throw err;
+      });
+
+    if (!normalizedLocCode) {
+      const [brynexData, bbData] = await Promise.all([
+        fetchBrynex.catch((err) => {
+          console.error('❌ /api/brynex/shoe-sales/summary upstream error:', err?.response?.status || err.message);
+          return { fromDate, toDate, locCode: null, stores: [], grandTotal: {} };
+        }),
+        getBridesberrySummary({ fromDate, toDate, locCode: BRIDESBERRY_MG_ROAD_LOC_CODE }).catch(() => ({ stores: [], grandTotal: {} })),
+      ]);
+      return res.status(200).json(mergeSalesSummaries(brynexData, bbData));
+    }
+
+    const data = await fetchBrynex;
     return res.status(200).json(data);
   } catch (err) {
     if (err.code === 'ECONNABORTED' || err.code === 'ETIMEDOUT') {
@@ -716,7 +809,8 @@ app.get('/api/brynex/shoe-sales/summary', async (req, res) => {
 });
 
 /* =================================================
-   ✅ PROXY: GET /api/brynex/shoe-sales/:type  (kept for backwards compat — bookings/returns)
+   ✅ PROXY: GET /api/brynex/shoe-sales/:type  (bookings, returns, by-salesperson)
+   -> Also merges Brides Berry MG Road (locCode 155) jewellery sales/returns
 ================================================== */
 app.get('/api/brynex/shoe-sales/:type', async (req, res) => {
   try {
@@ -727,9 +821,53 @@ app.get('/api/brynex/shoe-sales/:type', async (req, res) => {
       return res.status(400).json({ message: 'Invalid type. Use bookings, returns, or by-salesperson.' });
     }
 
+    const rawLoc = locCode && String(locCode).trim().toLowerCase() !== 'undefined' ? String(locCode).trim() : '';
+    const normalizedLocCode = rawLoc.toLowerCase() === 'all' ? '' : rawLoc;
+
+    if (normalizedLocCode === BRIDESBERRY_MG_ROAD_LOC_CODE) {
+      if (type === 'bookings') {
+        return res.status(200).json(await fetchBridesberryBookings({ fromDate, toDate, locCode: normalizedLocCode }));
+      }
+      if (type === 'returns') {
+        return res.status(200).json(await fetchBridesberryReturns({ fromDate, toDate, locCode: normalizedLocCode }));
+      }
+      return res.status(200).json(await getBridesberryBySalesperson({ fromDate, toDate, locCode: normalizedLocCode }));
+    }
+
     let url = `https://backend.brynex.com/api/external/shoe-sales/${type}?fromDate=${fromDate}&toDate=${toDate}`;
-    if (locCode && locCode !== 'undefined') {
-      url += `&locCode=${locCode}`;
+    if (normalizedLocCode) {
+      url += `&locCode=${normalizedLocCode}`;
+    }
+
+    if (!normalizedLocCode && type === 'by-salesperson') {
+      const [brynexData, bbData] = await Promise.all([
+        axios
+          .get(url, { timeout: 15000 })
+          .then((r) => r.data)
+          .catch((err) => {
+            console.error('❌ /api/brynex/shoe-sales/by-salesperson upstream error:', err?.response?.status || err.message);
+            return { fromDate, toDate, locCode: null, salespersons: [], grandTotal: {} };
+          }),
+        getBridesberryBySalesperson({ fromDate, toDate, locCode: BRIDESBERRY_MG_ROAD_LOC_CODE }).catch(() => ({ salespersons: [], grandTotal: {} })),
+      ]);
+      return res.status(200).json(mergeSalesBySalesperson(brynexData, bbData));
+    }
+
+    if (!normalizedLocCode && (type === 'bookings' || type === 'returns')) {
+      const [brynexList, bbList] = await Promise.all([
+        axios
+          .get(url, { timeout: 15000 })
+          .then((r) => (Array.isArray(r.data) ? r.data : []))
+          .catch((err) => {
+            console.error(`❌ /api/brynex/shoe-sales/${type} upstream error:`, err?.response?.status || err.message);
+            return [];
+          }),
+        (type === 'bookings'
+          ? fetchBridesberryBookings({ fromDate, toDate, locCode: BRIDESBERRY_MG_ROAD_LOC_CODE })
+          : fetchBridesberryReturns({ fromDate, toDate, locCode: BRIDESBERRY_MG_ROAD_LOC_CODE })
+        ).catch(() => []),
+      ]);
+      return res.status(200).json([...brynexList, ...bbList]);
     }
 
     const { data } = await axios.get(url, { timeout: 15000 });

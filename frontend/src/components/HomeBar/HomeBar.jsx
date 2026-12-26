@@ -867,6 +867,7 @@ const HomeBar = () => {
   const [employeeTargets, setEmployeeTargets] = useState({});
   const [performanceData, setPerformanceData] = useState({});
   const [salesData, setSalesData] = useState({});  // byBranch locCode → { totalValue, totalQty, totalBills }
+  const [salespersons, setSalespersons] = useState([]);
   const [branches, setBranches] = useState([]);
 
   // Fetch performance data whenever timeframe or custom dates change
@@ -971,11 +972,15 @@ const HomeBar = () => {
           }
         }
 
-        // Fetch shoe sales for consolidated achieved value (same as StoreInsights)
+        // Fetch shoe & jewellery sales for consolidated achieved value (same as StoreInsights)
         const { start: perfStart, end: perfEnd } = getDateRangeForTimeframe("MTD", "", "");
-        const [salesRes, perfInit] = await Promise.all([
+        const [salesRes, salespersonsRes] = await Promise.all([
           fetch(`${baseUrl.baseUrl}api/brynex/shoe-sales/summary?fromDate=${perfStart}&toDate=${perfEnd}`)
-            .then(r => r.ok ? r.json() : { stores: [] }),
+            .then(r => r.ok ? r.json() : { stores: [] })
+            .catch(() => ({ stores: [] })),
+          fetch(`${baseUrl.baseUrl}api/brynex/shoe-sales/by-salesperson?fromDate=${perfStart}&toDate=${perfEnd}`)
+            .then(r => r.ok ? r.json() : { salespersons: [] })
+            .catch(() => ({ salespersons: [] })),
           fetchPerformance("MTD", "", "", mountedRef, setPerformanceData),
         ]);
 
@@ -985,14 +990,16 @@ const HomeBar = () => {
           const locCode = String(s.locCode || "");
           if (!locCode) return;
           const total = s.total || {};
-          const mixed = s.mixed || {};
           byBranch[locCode] = {
             totalValue: Math.round((total.value || 0)),
             totalQty: total.qty || 0,
             totalBills: total.bills || 0,
           };
         });
-        if (alive) setSalesData(byBranch);
+        if (alive) {
+          setSalesData(byBranch);
+          setSalespersons(Array.isArray(salespersonsRes?.salespersons) ? salespersonsRes.salespersons : []);
+        }
 
       } catch (err) {
         console.error("Error loading branches/targets in HomeBar:", err);
@@ -1017,10 +1024,16 @@ const HomeBar = () => {
 
     fetchPerformance(timeframe, customStart, customEnd, mountedRef, setPerformanceData);
 
-    // Re-fetch sales for the new date range
-    fetch(`${baseUrl.baseUrl}api/brynex/shoe-sales/summary?fromDate=${start}&toDate=${end}`)
-      .then(r => r.ok ? r.json() : { stores: [] })
-      .then(json => {
+    // Re-fetch sales summary and by-salesperson for the new date range
+    Promise.all([
+      fetch(`${baseUrl.baseUrl}api/brynex/shoe-sales/summary?fromDate=${start}&toDate=${end}`)
+        .then(r => r.ok ? r.json() : { stores: [] })
+        .catch(() => ({ stores: [] })),
+      fetch(`${baseUrl.baseUrl}api/brynex/shoe-sales/by-salesperson?fromDate=${start}&toDate=${end}`)
+        .then(r => r.ok ? r.json() : { salespersons: [] })
+        .catch(() => ({ salespersons: [] })),
+    ])
+      .then(([json, spJson]) => {
         if (!mountedRef.current) return;
         const stores = Array.isArray(json.stores) ? json.stores : [];
         const byBranch = {};
@@ -1035,6 +1048,7 @@ const HomeBar = () => {
           };
         });
         setSalesData(byBranch);
+        setSalespersons(Array.isArray(spJson?.salespersons) ? spJson.salespersons : []);
       })
       .catch(() => {});
 
@@ -1093,7 +1107,7 @@ const HomeBar = () => {
       const singleBranch = branches[0];
       const storeName = displayBranchName(singleBranch?.workingBranch);
       const locId = getBranchLocationId(singleBranch?.workingBranch);
-      const locCode = singleBranch?.locCode;
+      const locCode = String(singleBranch?.locCode || (locId === "26" ? "155" : ""));
 
       const locPeriodList = performanceData[locId] || [];
       const dapprList = performanceData["25"] || [];
@@ -1113,8 +1127,22 @@ const HomeBar = () => {
       const mergedPeriodList = [...locPeriodList, ...dapprForStore];
       const storeEmpTargets = employeeTargets[storeName]?.[targetMonth] || [];
 
+      const storeSalesStaff = [];
+      if (locCode) {
+        (salespersons || []).forEach(sp => {
+          const matchStore = (sp.stores || []).find(st => String(st.locCode || "") === locCode);
+          if (matchStore) {
+            storeSalesStaff.push({
+              name: sp.salesperson || "Unassigned",
+              value: Number(matchStore.total?.value || 0),
+            });
+          }
+        });
+      }
+
       const rawStaffNames = [
         ...mergedPeriodList.map(x => x && x.bookingBy),
+        ...storeSalesStaff.map(x => x && x.name),
         ...storeEmpTargets.map(x => x && x.staffName)
       ].filter(name => typeof name === "string" && name.trim() !== "" && !isDapprSquadName(name)).map(getCanonicalStaffName);
 
@@ -1195,8 +1223,11 @@ const HomeBar = () => {
         const firstName = fullName.split(/\s+/)[0] || fullName;
         const staffKey = normalizeForMatch(fullName);
         const staffRentalItems = mergedPeriodList.filter(x => x && (normalizeForMatch(x.bookingBy) === staffKey || isStaffNameMatch(x.bookingBy, fullName)));
+        const staffSalesVal = storeSalesStaff
+          .filter(x => x && (normalizeForMatch(x.name) === staffKey || isStaffNameMatch(x.name, fullName)))
+          .reduce((sum, item) => sum + (item.value || 0), 0);
 
-        let achieved = staffRentalItems.reduce((sum, item) => sum + (item.totalValue || 0), 0);
+        let achieved = staffRentalItems.reduce((sum, item) => sum + (item.totalValue || 0), 0) + Math.round(staffSalesVal);
         const target = resolveStaffTarget(fullName);
 
         return {
@@ -1280,13 +1311,14 @@ const HomeBar = () => {
       });
 
       const rentalValue = [...locPeriodList, ...dapprForStore].reduce((sum, item) => sum + (item.totalValue || 0), 0);
-      const salesValue = (locCode && salesData[locCode]?.totalValue) || 0;
+      const effectiveLocCode = String(locCode || (locId === "26" ? "155" : ""));
+      const salesValue = (effectiveLocCode && salesData[effectiveLocCode]?.totalValue) || 0;
       const achieved = rentalValue + salesValue;
 
       return { name: shortName, fullName: name, target, achieved };
     });
     return list;
-  }, [branches, isSingleStoreView, weeklyTargets, storeWeekRanges, employeeTargets, performanceData, salesData, timeframe, customStart, customEnd]);
+  }, [branches, isSingleStoreView, weeklyTargets, storeWeekRanges, employeeTargets, performanceData, salesData, salespersons, timeframe, customStart, customEnd]);
 
   const filteredRevenue = useMemo(() => {
     if (filter === "on-track") return revenueChartData.filter(d => d.achieved >= d.target);
