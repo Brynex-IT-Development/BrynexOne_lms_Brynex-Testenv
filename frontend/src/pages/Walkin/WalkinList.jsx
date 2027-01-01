@@ -2710,13 +2710,18 @@ const sortStoresGThenZ = (a, b) => {
         if (name === 'store') {
             const selectedBranch = branches.find(b => b.workingBranch === value);
             const branchId = selectedBranch ? selectedBranch._id : '';
-            setFormData(prev => ({
-                ...prev,
-                store: value,
-                storeId: branchId,
-                staff: '',
-                employeeId: ''
-            }));
+            const nextIsZorucciOrBB = isZorucciOrBridesBerryStore(value, branchId);
+            setFormData(prev => {
+                const resetCategory = nextIsZorucciOrBB && prev.status === 'Loss' && prev.category === 'Dapper Squad';
+                return {
+                    ...prev,
+                    store: value,
+                    storeId: branchId,
+                    staff: '',
+                    employeeId: '',
+                    ...(resetCategory ? { category: '', subCategory: 'Select Sub Category', lossProductType: '', lossReason: '' } : { lossProductType: '' })
+                };
+            });
             loadEmployees(branchId, value);
         } else if (name === 'staff') {
             const selectedEmp = employees.find(e => e.username === value);
@@ -3253,13 +3258,66 @@ const sortStoresGThenZ = (a, b) => {
     const showFunctionType = formData.status === 'New Walkin';
     const showAttachmentInput = formData.status === 'Loss' && formData.category === 'Product' && ((formData.subCategory || '').toLowerCase().trim() === 'design and colour not available' || (formData.subCategory || '').toLowerCase().trim() === 'model, design and colour not available' || (formData.subCategory || '').toLowerCase().trim() === 'design and color unavailable');
 
+    const getStoreCandidates = (storeName = formData.store, storeId = formData.storeId) => {
+        const allKnownBranches = [
+            ...(Array.isArray(branches) ? branches : []),
+            ...(Array.isArray(user?.branches) ? user.branches : []),
+        ];
+        const resolvedBranch = storeId
+            ? allKnownBranches.find(b => b && String(b._id || b) === String(storeId))
+            : null;
+        const candidates = [
+            storeName,
+            resolvedBranch?.workingBranch,
+            resolvedBranch?.branchName,
+            resolvedBranch?.locCode,
+        ];
+        // Fallback to logged-in user's assigned store for store_admin / employee if formData.store isn't populated yet
+        if (!storeName && !storeId && ['store_admin', 'employee'].includes(user?.role)) {
+            candidates.push(
+                user?.workingBranch,
+                user?.locCode,
+                user?.branches?.[0]?.workingBranch,
+                user?.branches?.[0]?.locCode
+            );
+        }
+        return candidates.filter(Boolean).map(val => String(val).toLowerCase().trim());
+    };
+
+    const isBridesBerryStore = (storeName = formData.store, storeId = formData.storeId) => {
+        return getStoreCandidates(storeName, storeId).some(s => (
+            s === '155' ||
+            /brides\s*berry|bridesberry/i.test(s) ||
+            /(?:^|[\s.\-])bb(?:[\s.\-]|$|mg)/i.test(s) ||
+            /^b[\s.\-]+mg/i.test(s)
+        ));
+    };
+
+    const isZorucciStore = (storeName = formData.store, storeId = formData.storeId) => {
+        return getStoreCandidates(storeName, storeId).some(s => (
+            ['100', '122', '133', '144'].includes(s) ||
+            /zor+uc+i|or+uc+i/i.test(s) ||
+            /^(?:z|zr)(?:[\s.\-]|$)/i.test(s)
+        ));
+    };
+
+    const isZorucciOrBridesBerryStore = (storeName = formData.store, storeId = formData.storeId) => {
+        return isBridesBerryStore(storeName, storeId) || isZorucciStore(storeName, storeId);
+    };
+
     const getProductTypeOptions = () => {
         const isCentralAdmin = ['super_admin', 'admin', 'hr_admin', 'process_control_manager', 'cluster_admin'].includes(user?.role);
         let options = [];
-        const storeLower = (formData.store || '').toLowerCase().trim();
+        const hasStore = Boolean(
+            (formData.store || '').trim() ||
+            formData.storeId ||
+            (['store_admin', 'employee'].includes(user?.role) && (user?.workingBranch || user?.locCode || user?.branches?.length > 0))
+        );
 
-        if (storeLower) {
-            if (storeLower.includes('zorucci') || storeLower.startsWith('z') || storeLower.includes('brides') || /^(?:b|bb)[\.\-\s]/i.test(storeLower)) {
+        if (hasStore) {
+            if (isBridesBerryStore(formData.store, formData.storeId)) {
+                options = ['Jewellery', 'Sale Products'];
+            } else if (isZorucciStore(formData.store, formData.storeId)) {
                 options = [
                     'Lehenga', 'Pakistani Lehenga', 'Arabic Lehenga', 'Gown', 'Body Cons', 'Saree', 'Party Wear', 'Sharara', 'Peplum', 'Jewellery', 'Sale Products'
                 ];
@@ -3286,6 +3344,11 @@ const sortStoresGThenZ = (a, b) => {
 
     const getCategoryOptions = () => {
         if (formData.status === 'Loss') {
+            if (isZorucciOrBridesBerryStore(formData.store, formData.storeId)) {
+                return formData.category === 'Dapper Squad'
+                    ? ['Product', 'Enquiry', 'Dapper Squad', 'Customization']
+                    : ['Product', 'Enquiry', 'Customization'];
+            }
             return ['Product', 'Enquiry', 'Dapper Squad', 'Customization'];
         }
         if (formData.status === 'Revisit') {
