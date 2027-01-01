@@ -185,7 +185,7 @@ function App() {
   }, []);
 
   useEffect(() => {
-    const duration = isNewYearMode ? 3600 : 2200;
+    const duration = isNewYearMode ? 5600 : 2200;
     let hideTimer;
     const fadeTimer = setTimeout(() => {
       setSplashFade(true);
