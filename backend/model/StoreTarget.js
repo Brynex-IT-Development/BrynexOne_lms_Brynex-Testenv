@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 const StoreTargetSchema = new mongoose.Schema({
   storeName: { type: String, required: true }, // "All" (global configs) or specific store name
   month: { type: String, required: true }, // e.g. "June"
-  year: { type: Number, default: 2026 },
+  year: { type: Number, default: () => new Date().getFullYear() },
   weekRanges: {
     1: { type: String, default: "Select Days" },
     2: { type: String, default: "Select Days" },

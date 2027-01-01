@@ -1,0 +1,368 @@
+@keyframes brynex-ny-write-reveal {
+  0% {
+    clip-path: inset(0 100% 0 0);
+    opacity: 0.4;
+  }
+  12% {
+    opacity: 1;
+  }
+  100% {
+    clip-path: inset(0 0% 0 0);
+    opacity: 1;
+  }
+}
+
+@keyframes brynex-ny-nib-glide {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -50%, 0) scale(0.5);
+  }
+  8% {
+    opacity: 1;
+    transform: translate3d(2%, -50%, 0) scale(1);
+  }
+  88% {
+    opacity: 1;
+    transform: translate3d(96%, -50%, 0) scale(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(100%, -50%, 0) scale(0.2);
+  }
+}
+
+@keyframes brynex-ny-flourish-draw {
+  0% {
+    stroke-dashoffset: 340;
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes brynex-ny-line-expand {
+  0% {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+@keyframes brynex-ny-digit-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.82);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes brynex-ny-shimmer {
+  0% {
+    background-position: -200% center;
+  }
+  100% {
+    background-position: 200% center;
+  }
+}
+
+@keyframes brynex-ny-halo-pulse {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes brynex-ny-progress-scale {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes brynex-ny-gold-glow {
+  0%, 100% {
+    filter: drop-shadow(0 0 6px rgba(250, 204, 21, 0.45));
+  }
+  50% {
+    filter: drop-shadow(0 0 18px rgba(250, 204, 21, 0.85));
+  }
+}
+
+.brynex-ny-overlay {
+  background: radial-gradient(
+    circle at 50% 42%,
+    #1c1608 0%,
+    #0a0906 48%,
+    #000000 100%
+  );
+  cursor: pointer;
+}
+
+.brynex-ny-canvas {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.brynex-ny-content {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 0 24px;
+}
+
+.brynex-ny-script-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-bottom: 18px;
+}
+
+.brynex-ny-writing-wrap {
+  position: relative;
+  display: inline-block;
+  overflow: visible;
+}
+
+.brynex-ny-script-text {
+  display: inline-block;
+  font-family: 'Great Vibes', 'Snell Roundhand', 'Apple Chancery', 'Brush Script MT', cursive;
+  font-size: clamp(40px, 5.8vw, 62px);
+  font-weight: 400;
+  line-height: 1.5;
+  padding: 0.22em 0.4em 0.2em;
+  margin: -0.22em -0.4em -0.24em;
+  letter-spacing: 0.02em;
+  background: linear-gradient(
+    90deg,
+    #fffbeb 0%,
+    #fef08a 26%,
+    #f59e0b 50%,
+    #fef08a 74%,
+    #fffbeb 100%
+  );
+  background-size: 220% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 2px 14px rgba(250, 204, 21, 0.42));
+  white-space: nowrap;
+}
+
+.brynex-ny-ink-nib {
+  position: absolute;
+  top: 52%;
+  left: 0;
+  width: 100%;
+  height: 0;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.brynex-ny-ink-nib::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: -6px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffffff 0%, #fef08a 45%, rgba(245, 158, 11, 0) 75%);
+  box-shadow: 0 0 18px 5px rgba(250, 204, 21, 0.85);
+}
+
+.brynex-ny-flourish {
+  width: clamp(200px, 34vw, 300px);
+  height: 16px;
+  margin-top: -4px;
+  overflow: visible;
+}
+
+.brynex-ny-flourish-path {
+  stroke-dasharray: 340;
+  stroke-dashoffset: 0;
+  filter: drop-shadow(0 0 6px rgba(250, 204, 21, 0.55));
+}
+
+.brynex-ny-year-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 2px;
+}
+
+.brynex-ny-year-line {
+  width: 44px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(250, 204, 21, 0.8), transparent);
+  transform-origin: center;
+}
+
+.brynex-ny-year-digits {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: clamp(18px, 2.4vw, 24px);
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  color: #fef08a;
+  text-shadow: 0 0 14px rgba(250, 204, 21, 0.5);
+}
+
+.brynex-ny-digit {
+  display: inline-block;
+}
+
+.brynex-ny-logo-wrap {
+  margin-bottom: 22px;
+}
+
+.brynex-ny-halo {
+  position: absolute;
+  width: 240px;
+  height: 240px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(250, 204, 21, 0.28) 0%, rgba(245, 158, 11, 0.08) 45%, transparent 72%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.brynex-ny-ring {
+  border-top-color: #fef08a;
+  border-right-color: #f59e0b;
+  border-bottom-color: rgba(254, 240, 138, 0.15);
+  border-left-color: rgba(245, 158, 11, 0.25);
+  filter: drop-shadow(0 0 10px rgba(250, 204, 21, 0.55));
+}
+
+.brynex-ny-title {
+  background: linear-gradient(90deg, #ffffff 0%, #fef08a 38%, #f59e0b 52%, #fef08a 68%, #ffffff 100%);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  text-shadow: none;
+  filter: drop-shadow(0 4px 18px rgba(250, 204, 21, 0.25));
+}
+
+.brynex-ny-subtitle {
+  color: #d6c79c;
+  margin-bottom: 10px;
+}
+
+.brynex-ny-wish {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  color: rgba(254, 240, 138, 0.78);
+  margin: 0 0 26px;
+}
+
+.brynex-ny-progress-track {
+  background: rgba(254, 240, 138, 0.14);
+}
+
+.brynex-ny-progress-bar {
+  width: 100%;
+  height: 100%;
+  border-radius: 2px;
+  transform-origin: left center;
+  background: linear-gradient(90deg, #f59e0b 0%, #fef08a 65%, #ffffff 100%);
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.7);
+}
+
+/* Opt in to writing/spatial/shimmer animations only when user has no reduced-motion preference */
+@media (prefers-reduced-motion: no-preference) {
+  .brynex-ny-script-text {
+    animation:
+      brynex-ny-write-reveal 1.75s cubic-bezier(0.22, 0.61, 0.36, 1) 0.15s both,
+      brynex-ny-shimmer 3.4s linear 1.7s infinite;
+  }
+
+  .brynex-ny-ink-nib {
+    animation: brynex-ny-nib-glide 1.75s cubic-bezier(0.22, 0.61, 0.36, 1) 0.15s both;
+  }
+
+  .brynex-ny-flourish-path {
+    animation: brynex-ny-flourish-draw 1.1s cubic-bezier(0.25, 0.8, 0.25, 1) 0.9s both;
+  }
+
+  .brynex-ny-year-line {
+    animation: brynex-ny-line-expand 0.7s ease-out 1.35s both;
+  }
+
+  .brynex-ny-digit {
+    animation: brynex-ny-digit-rise 0.55s cubic-bezier(0.22, 1, 0.36, 1) calc(1.3s + var(--digit-idx) * 0.09s) both;
+  }
+
+  .brynex-ny-halo {
+    animation: brynex-ny-halo-pulse 2.4s ease-in-out infinite;
+  }
+
+  .brynex-ny-ring {
+    animation:
+      brynex-spin 1.4s linear infinite,
+      brynex-ny-gold-glow 2s ease-in-out infinite;
+  }
+
+  .brynex-ny-title {
+    animation:
+      brynex-fade-in-up 0.8s ease-out 0.55s both,
+      brynex-ny-shimmer 3.6s linear 1.2s infinite;
+  }
+
+  .brynex-ny-wish {
+    animation: brynex-fade-in-up 0.8s ease-out 1.15s both;
+  }
+
+  .brynex-ny-progress-bar {
+    animation: brynex-ny-progress-scale 3.5s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brynex-ny-logo,
+  .brynex-ny-ring,
+  .brynex-ny-title,
+  .brynex-ny-subtitle,
+  .brynex-ny-progress-track {
+    animation: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .brynex-ny-script-text {
+    font-size: 36px;
+  }
+
+  .brynex-ny-year-line {
+    width: 28px;
+  }
+
+  .brynex-ny-title {
+    font-size: 28px;
+  }
+}

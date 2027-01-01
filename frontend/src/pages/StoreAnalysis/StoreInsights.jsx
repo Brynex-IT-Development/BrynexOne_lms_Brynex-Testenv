@@ -294,24 +294,34 @@ const parseWeekDays = (val) => {
 };
 
 
-const fetchWithRetry = async (url, options, retries = 3, backoff = 500, timeoutMs = 25000) => {
+const fetchWithRetry = async (url, options, retries = 1, backoff = 500, timeoutMs = 15000, externalSignal = null) => {
+  if (externalSignal?.aborted) {
+    throw new DOMException("Aborted", "AbortError");
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+  }
   const opts = { ...options, signal: controller.signal };
 
   try {
     const res = await fetch(url, opts);
     clearTimeout(timer);
-    if (!res.ok && retries > 0) {
+    if (externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
+    if (!res.ok && retries > 0 && !externalSignal?.aborted) {
       await new Promise(r => setTimeout(r, backoff));
-      return fetchWithRetry(url, options, retries - 1, backoff * 1.5, timeoutMs);
+      return fetchWithRetry(url, options, retries - 1, backoff * 1.5, timeoutMs, externalSignal);
     }
     return res;
   } catch (err) {
     clearTimeout(timer);
+    if (externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
+    if (externalSignal?.aborted) throw err;
     if (retries > 0) {
       await new Promise(r => setTimeout(r, backoff));
-      return fetchWithRetry(url, options, retries - 1, backoff * 1.5, timeoutMs);
+      return fetchWithRetry(url, options, retries - 1, backoff * 1.5, timeoutMs, externalSignal);
     }
     throw err;
   }
@@ -333,7 +343,7 @@ const runWithConcurrencyLimit = async (tasks, limit = 4) => {
   return Promise.all(results);
 };
 
-const getPerformanceCached = async (locId, startDate, endDate) => {
+const getPerformanceCached = async (locId, startDate, endDate, signal = null) => {
   const cacheKey = `perf_${locId}_${startDate}_${endDate}`;
   if (!window.__performanceCache) {
     window.__performanceCache = {};
@@ -364,7 +374,7 @@ const getPerformanceCached = async (locId, startDate, endDate) => {
           LocationID: locId,
           UserID: "7777"
         })
-      }, 3, 500, 25000);
+      }, 1, 500, 15000, signal);
       if (res.ok) {
         const json = await res.json();
         const data = json.dataSet?.data || [];
@@ -375,7 +385,13 @@ const getPerformanceCached = async (locId, startDate, endDate) => {
         return data;
       }
     } catch (err) {
-      console.warn(`Retry exhausted for getPerformanceCached (loc ${locId}):`, err);
+      if (!signal?.aborted) {
+        console.warn(`Retry exhausted for getPerformanceCached (loc ${locId}):`, err);
+      }
+    }
+    // Never leave a failed or aborted promise stuck in cache
+    if (window.__performanceCache[cacheKey]?.promise === promise) {
+      delete window.__performanceCache[cacheKey];
     }
     return [];
   })();
@@ -1319,9 +1335,10 @@ const StoreInsights = () => {
     fetchEmployees();
   }, []);
 
-  const getDaysCountInMonth = (monthName) => {
+  const getDaysCountInMonth = (monthName, year = CURRENT_YEAR) => {
+    const isLeap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
     const months = {
-      January: 31, February: 28, March: 31, April: 30, May: 31, June: 30,
+      January: 31, February: isLeap ? 29 : 28, March: 31, April: 30, May: 31, June: 30,
       July: 31, August: 31, September: 30, October: 31, November: 30, December: 31
     };
     return months[monthName] || 30;
@@ -1871,8 +1888,23 @@ const StoreInsights = () => {
     return false;
   }
 
-  const getStoreWeekRange = (storeName, monthName = CURRENT_MONTH_LONG) => {
+  const getStoreWeekRange = (storeName, monthName = CURRENT_MONTH_LONG, targetYear = null) => {
     if (!storeName) return null;
+    const yearMonthKey = targetYear ? `${targetYear}-${monthName}` : null;
+
+    const pickMonthRange = (storeVal) => {
+      if (!storeVal) return null;
+      if (yearMonthKey && storeVal[yearMonthKey]) {
+        const ymVal = storeVal[yearMonthKey];
+        if (ymVal[1] || ymVal[2] || ymVal[3] || ymVal[4]) return ymVal;
+      }
+      if (storeVal[monthName]) {
+        const mVal = storeVal[monthName];
+        if (mVal[1] || mVal[2] || mVal[3] || mVal[4]) return mVal;
+      }
+      if (storeVal[1] || storeVal[2] || storeVal[3] || storeVal[4]) return storeVal;
+      return null;
+    };
 
     const tryMatch = (name) => {
       if (!name) return null;
@@ -1882,12 +1914,7 @@ const StoreInsights = () => {
         k => k === name || k === snorm || (normKey && normalizeForMatch(k) === normKey)
       );
       if (matchKey && storeWeekRanges[matchKey]) {
-        const storeVal = storeWeekRanges[matchKey];
-        if (storeVal[monthName]) {
-          const mVal = storeVal[monthName];
-          if (mVal[1] || mVal[2] || mVal[3] || mVal[4]) return mVal;
-        }
-        if (storeVal[1] || storeVal[2] || storeVal[3] || storeVal[4]) return storeVal;
+        return pickMonthRange(storeWeekRanges[matchKey]);
       }
       return null;
     };
@@ -1911,12 +1938,7 @@ const StoreInsights = () => {
 
     const firstKey = Object.keys(storeWeekRanges)[0];
     if (firstKey && storeWeekRanges[firstKey]) {
-      const storeVal = storeWeekRanges[firstKey];
-      if (storeVal[monthName]) {
-        const mVal = storeVal[monthName];
-        if (mVal[1] || mVal[2] || mVal[3] || mVal[4]) return mVal;
-      }
-      if (storeVal[1] || storeVal[2] || storeVal[3] || storeVal[4]) return storeVal;
+      return pickMonthRange(storeWeekRanges[firstKey]);
     }
     return null;
   };
@@ -2193,86 +2215,120 @@ const StoreInsights = () => {
     fetchAttributions();
   }, [branches, isStoreAdmin, selectedStores, timeframe, customStartDate]);
 
-  const getCustomRangeTarget = (storeName, startDateStr, endDateStr, targetMonthName, overrideTargetObj = null) => {
-    if (!startDateStr || !endDateStr) return 0;
-    
-    const start = new Date(startDateStr);
-    const end = new Date(endDateStr);
-    if (isNaN(start.getTime()) || isNaN(end.getTime())) return 0;
-    
-    const targetMonth = start.getMonth();
-    
-    const daysInMonth = getDaysCountInMonth(targetMonthName);
-    const daysInMonthStr = String(daysInMonth).padStart(2, "0");
-    
-    let w1 = `01 - 07 ${CURRENT_MONTH_SHORT}`;
-    let w2 = `08 - 14 ${CURRENT_MONTH_SHORT}`;
-    let w3 = `15 - 21 ${CURRENT_MONTH_SHORT}`;
-    let w4 = `22 - ${daysInMonthStr} ${CURRENT_MONTH_SHORT}`;
-    
-    if (storeName !== "All") {
-      const sr = getStoreWeekRange(storeName, targetMonthName);
-      if (sr) {
-        if (sr[1]) w1 = sr[1];
-        if (sr[2]) w2 = sr[2];
-        if (sr[3]) w3 = sr[3];
-        if (sr[4]) w4 = sr[4];
+  const parseLocalYMD = (dateStr) => {
+    if (!dateStr) return null;
+    const parts = String(dateStr).split("-");
+    if (parts.length === 3) {
+      const y = Number(parts[0]);
+      const m = Number(parts[1]);
+      const d = Number(parts[2]);
+      if (!isNaN(y) && !isNaN(m) && !isNaN(d)) {
+        return new Date(y, m - 1, d);
       }
     }
-    
-    const parseRange0 = (val, weekId) => {
-      let { start: startDay, end: endDay } = parseWeekDays(val);
-      if (startDay === null || endDay === null || isNaN(startDay) || isNaN(endDay)) {
-        if (weekId === 1) { startDay = 1; endDay = 7; }
-        else if (weekId === 2) { startDay = 8; endDay = 14; }
-        else if (weekId === 3) { startDay = 15; endDay = 21; }
-        else { startDay = 22; endDay = getDaysCountInMonth(targetMonthName); }
+    const fallback = new Date(dateStr);
+    return isNaN(fallback.getTime()) ? null : fallback;
+  };
+
+  const getCustomRangeTarget = (storeName, startDateStr, endDateStr, targetMonthName, overrideTargetObj = null) => {
+    if (!startDateStr || !endDateStr) return 0;
+
+    const start = parseLocalYMD(startDateStr);
+    const end = parseLocalYMD(endDateStr);
+    if (!start || !end || start > end) return 0;
+
+    const MONTH_NAMES = [
+      "January", "February", "March", "April", "May", "June",
+      "July", "August", "September", "October", "November", "December"
+    ];
+
+    const monthContextCache = new Map();
+    const getMonthContext = (yearNum, monthIdx) => {
+      const key = `${yearNum}-${monthIdx}`;
+      if (monthContextCache.has(key)) return monthContextCache.get(key);
+
+      const mName = MONTH_NAMES[monthIdx] || targetMonthName || CURRENT_MONTH_LONG;
+      const mShort = mName.slice(0, 3);
+      const daysInMonth = getDaysCountInMonth(mName, yearNum);
+      const daysInMonthStr = String(daysInMonth).padStart(2, "0");
+
+      let w1 = `01 - 07 ${mShort}`;
+      let w2 = `08 - 14 ${mShort}`;
+      let w3 = `15 - 21 ${mShort}`;
+      let w4 = `22 - ${daysInMonthStr} ${mShort}`;
+
+      if (storeName !== "All") {
+        const sr = getStoreWeekRange(storeName, mName, yearNum);
+        if (sr) {
+          if (sr[1] && sr[1] !== "Select Days") w1 = sr[1];
+          if (sr[2] && sr[2] !== "Select Days") w2 = sr[2];
+          if (sr[3] && sr[3] !== "Select Days") w3 = sr[3];
+          if (sr[4] && sr[4] !== "Select Days") w4 = sr[4];
+        }
       }
-      return { startDay, endDay, count: (endDay - startDay + 1) };
+
+      const parseRange0 = (val, weekId) => {
+        let { start: startDay, end: endDay } = parseWeekDays(val);
+        if (startDay === null || endDay === null || isNaN(startDay) || isNaN(endDay)) {
+          if (weekId === 1) { startDay = 1; endDay = 7; }
+          else if (weekId === 2) { startDay = 8; endDay = 14; }
+          else if (weekId === 3) { startDay = 15; endDay = 21; }
+          else { startDay = 22; endDay = daysInMonth; }
+        }
+        return { startDay, endDay, count: (endDay - startDay + 1) };
+      };
+
+      const ctx = {
+        wRanges: {
+          1: parseRange0(w1, 1),
+          2: parseRange0(w2, 2),
+          3: parseRange0(w3, 3),
+          4: parseRange0(w4, 4),
+        },
+        tgtObj: overrideTargetObj || getStoreWeeklyTargetsObj(storeName, mName, yearNum),
+      };
+      monthContextCache.set(key, ctx);
+      return ctx;
     };
 
-    const wRanges0 = {
-      1: parseRange0(w1, 1),
-      2: parseRange0(w2, 2),
-      3: parseRange0(w3, 3),
-      4: parseRange0(w4, 4),
-    };
-
-    const tgtObj0 = overrideTargetObj || getStoreWeeklyTargetsObj(storeName, targetMonthName);
     let totalTarget0 = 0;
-    let temp0 = new Date(start);
+    const temp0 = new Date(start.getFullYear(), start.getMonth(), start.getDate());
     while (temp0 <= end) {
       const dayNum0 = temp0.getDate();
-      const tempMonth0 = temp0.getMonth();
-      if (tempMonth0 === targetMonth) {
-        let foundWeekId0 = null;
-        for (let wId = 1; wId <= 4; wId++) {
-          const r = wRanges0[wId];
-          if (dayNum0 >= r.startDay && dayNum0 <= r.endDay) { foundWeekId0 = wId; break; }
-        }
-        if (foundWeekId0) {
-          const tw = tgtObj0[foundWeekId0] || tgtObj0[String(foundWeekId0)] || 0;
-          totalTarget0 += tw / (wRanges0[foundWeekId0].count || 7);
-        }
+      const { wRanges, tgtObj } = getMonthContext(temp0.getFullYear(), temp0.getMonth());
+      let foundWeekId0 = null;
+      for (let wId = 1; wId <= 4; wId++) {
+        const r = wRanges[wId];
+        if (dayNum0 >= r.startDay && dayNum0 <= r.endDay) { foundWeekId0 = wId; break; }
+      }
+      if (foundWeekId0) {
+        const tw = tgtObj[foundWeekId0] || tgtObj[String(foundWeekId0)] || 0;
+        totalTarget0 += tw / (wRanges[foundWeekId0].count || 7);
       }
       temp0.setDate(temp0.getDate() + 1);
     }
     return Math.round(totalTarget0);
   };
 
-  const getStoreWeeklyTargetsObj = (storeName, targetMonthName = CURRENT_MONTH_LONG) => {
+  const getStoreWeeklyTargetsObj = (storeName, targetMonthName = CURRENT_MONTH_LONG, targetYear = null) => {
     if (!storeName) return {};
+    const yearMonthKey = targetYear ? `${targetYear}-${targetMonthName}` : null;
     const normKey = normalizeForMatch(storeName);
     const snorm = storeName.replace(/[.\-]/g, '-');
     const dispName = displayBranchName(storeName);
 
+    const hasTargets = (obj) => obj && [1, 2, 3, 4].some(w => Number(obj[w] || 0) > 0);
+
     const keysToTry = Array.from(new Set([storeName, dispName, snorm, normKey].filter(Boolean)));
     for (const k of keysToTry) {
       const monthObj = weeklyTargets[k];
-      if (monthObj && monthObj[targetMonthName] && [1, 2, 3, 4].some(w => Number(monthObj[targetMonthName][w] || 0) > 0)) {
+      if (yearMonthKey && monthObj && hasTargets(monthObj[yearMonthKey])) {
+        return monthObj[yearMonthKey];
+      }
+      if (!targetYear && monthObj && hasTargets(monthObj[targetMonthName])) {
         return monthObj[targetMonthName];
       }
-      if (monthObj && (monthObj[1] || monthObj[2] || monthObj[3] || monthObj[4])) {
+      if (!targetYear && monthObj && (monthObj[1] || monthObj[2] || monthObj[3] || monthObj[4])) {
         return monthObj;
       }
     }
@@ -2284,12 +2340,14 @@ const StoreInsights = () => {
 
     const keyWithTargets = matchingKeys.find(k => {
       const mObj = weeklyTargets[k];
+      if (yearMonthKey) return mObj && hasTargets(mObj[yearMonthKey]);
       const targetObj = (mObj && mObj[targetMonthName]) ? mObj[targetMonthName] : mObj;
-      return targetObj && [1, 2, 3, 4].some(w => Number(targetObj[w] || 0) > 0);
+      return hasTargets(targetObj);
     });
 
     const finalKey = keyWithTargets || matchingKeys[0];
     const monthObj = weeklyTargets[finalKey];
+    if (yearMonthKey) return (monthObj && monthObj[yearMonthKey]) || {};
     if (monthObj && monthObj[targetMonthName]) return monthObj[targetMonthName];
     return monthObj || {};
   };
@@ -2661,22 +2719,43 @@ const StoreInsights = () => {
     return { systemEmpNameToCodeMap: nameToCodeMap, systemEmpCodeToNameMap: codeToNameMap };
   }, [systemEmployees]);
 
-  // Fetch targets once on mount for the current year
+  const activeTargetYearsKey = useMemo(() => {
+    if (timeframe !== "CUSTOM") return String(CURRENT_YEAR);
+    const startYear = getYearFromDateStr(customStartDate);
+    const endYear = getYearFromDateStr(customEndDate || customStartDate);
+    const minY = Math.min(startYear, endYear);
+    const maxY = Math.max(startYear, endYear);
+    const years = [];
+    for (let y = minY; y <= maxY; y++) {
+      years.push(y);
+    }
+    return years.join(",");
+  }, [timeframe, customStartDate, customEndDate]);
+
+  // Fetch targets for the active year(s) — supports cross-year CUSTOM ranges like Dec 2026 – Jan 2027
   useEffect(() => {
+    let cancelled = false;
     const fetchTargets = async () => {
       setLoadingTargets(true);
       try {
         const token = localStorage.getItem("token");
-        const res = await fetch(`${baseUrl.baseUrl}api/store-targets?year=${CURRENT_YEAR}`, {
-          method: "GET",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`
-          }
-        });
-        if (res.ok) {
-          const json = await res.json();
-          const list = Array.isArray(json?.data) ? json.data : [];
+        const years = activeTargetYearsKey.split(",").map(Number).filter(Boolean);
+        const responses = await Promise.all(
+          years.map((yr) =>
+            fetch(`${baseUrl.baseUrl}api/store-targets?year=${yr}`, {
+              method: "GET",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${token}`
+              }
+            })
+              .then((r) => (r.ok ? r.json() : { data: [] }))
+              .then((json) => (Array.isArray(json?.data) ? json.data.map((d) => ({ ...d, year: Number(d.year) || yr })) : []))
+              .catch(() => [])
+          )
+        );
+        if (!cancelled) {
+          const list = responses.flat();
           
           const targetsMap = {};
           const rangesMap = {};
@@ -2692,32 +2771,41 @@ const StoreInsights = () => {
             const branchWorking = matchingBranch ? matchingBranch.workingBranch : null;
             const allStoreAliases = Array.from(new Set([store, dispName, branchWorking, storeNorm, normKey].filter(Boolean)));
             const month = t.month;
+            const docYear = Number(t.year) || CURRENT_YEAR;
+            const yearMonthKey = `${docYear}-${month}`;
 
             allStoreAliases.forEach(aliasKey => {
               if (!targetsMap[aliasKey]) targetsMap[aliasKey] = {};
               if (!rangesMap[aliasKey]) rangesMap[aliasKey] = {};
               
-              const existingTarget = targetsMap[aliasKey][month] || {};
-              targetsMap[aliasKey][month] = {
-                1: Number(t.weeklyTargets?.[1]) > 0 ? t.weeklyTargets[1] : (existingTarget[1] || 0),
-                2: Number(t.weeklyTargets?.[2]) > 0 ? t.weeklyTargets[2] : (existingTarget[2] || 0),
-                3: Number(t.weeklyTargets?.[3]) > 0 ? t.weeklyTargets[3] : (existingTarget[3] || 0),
-                4: Number(t.weeklyTargets?.[4]) > 0 ? t.weeklyTargets[4] : (existingTarget[4] || 0),
+              const existingYMTarget = targetsMap[aliasKey][yearMonthKey] || {};
+              const mergedYMTarget = {
+                1: Number(t.weeklyTargets?.[1]) > 0 ? t.weeklyTargets[1] : (existingYMTarget[1] || 0),
+                2: Number(t.weeklyTargets?.[2]) > 0 ? t.weeklyTargets[2] : (existingYMTarget[2] || 0),
+                3: Number(t.weeklyTargets?.[3]) > 0 ? t.weeklyTargets[3] : (existingYMTarget[3] || 0),
+                4: Number(t.weeklyTargets?.[4]) > 0 ? t.weeklyTargets[4] : (existingYMTarget[4] || 0),
               };
+              targetsMap[aliasKey][yearMonthKey] = mergedYMTarget;
+              if (years.length === 1 || docYear === CURRENT_YEAR || !targetsMap[aliasKey][month]) {
+                targetsMap[aliasKey][month] = mergedYMTarget;
+              }
 
-              const existingRanges = rangesMap[aliasKey][month] || {};
+              const existingYMRanges = rangesMap[aliasKey][yearMonthKey] || {};
               const mergedRanges = {
-                1: (t.weekRanges?.[1] && t.weekRanges?.[1] !== "Select Days") ? t.weekRanges[1] : (existingRanges[1] || "Select Days"),
-                2: (t.weekRanges?.[2] && t.weekRanges?.[2] !== "Select Days") ? t.weekRanges[2] : (existingRanges[2] || "Select Days"),
-                3: (t.weekRanges?.[3] && t.weekRanges?.[3] !== "Select Days") ? t.weekRanges[3] : (existingRanges[3] || "Select Days"),
-                4: (t.weekRanges?.[4] && t.weekRanges?.[4] !== "Select Days") ? t.weekRanges[4] : (existingRanges[4] || "Select Days"),
+                1: (t.weekRanges?.[1] && t.weekRanges?.[1] !== "Select Days") ? t.weekRanges[1] : (existingYMRanges[1] || "Select Days"),
+                2: (t.weekRanges?.[2] && t.weekRanges?.[2] !== "Select Days") ? t.weekRanges[2] : (existingYMRanges[2] || "Select Days"),
+                3: (t.weekRanges?.[3] && t.weekRanges?.[3] !== "Select Days") ? t.weekRanges[3] : (existingYMRanges[3] || "Select Days"),
+                4: (t.weekRanges?.[4] && t.weekRanges?.[4] !== "Select Days") ? t.weekRanges[4] : (existingYMRanges[4] || "Select Days"),
               };
-              rangesMap[aliasKey][month] = mergedRanges;
-              rangesMap[aliasKey] = { ...rangesMap[aliasKey], ...mergedRanges };
+              rangesMap[aliasKey][yearMonthKey] = mergedRanges;
+              if (years.length === 1 || docYear === CURRENT_YEAR || !rangesMap[aliasKey][month]) {
+                rangesMap[aliasKey][month] = mergedRanges;
+                rangesMap[aliasKey] = { ...rangesMap[aliasKey], ...mergedRanges };
+              }
 
               if (t.employeeTargets && t.employeeTargets.length > 0) {
                 if (!empTargetsMap[aliasKey]) empTargetsMap[aliasKey] = {};
-                const existingStaff = empTargetsMap[aliasKey][month] ? [...empTargetsMap[aliasKey][month]] : [];
+                const existingStaff = empTargetsMap[aliasKey][yearMonthKey] ? [...empTargetsMap[aliasKey][yearMonthKey]] : [];
                 t.employeeTargets.forEach(emp => {
                   const sName = emp.staffName;
                   const idx = existingStaff.findIndex(e => e.staffName === sName || normalizeForMatch(e.staffName) === normalizeForMatch(sName));
@@ -2737,27 +2825,39 @@ const StoreInsights = () => {
                     existingStaff.push(emp);
                   }
                 });
-                empTargetsMap[aliasKey][month] = existingStaff;
+                empTargetsMap[aliasKey][yearMonthKey] = existingStaff;
+                if (years.length === 1 || docYear === CURRENT_YEAR || !empTargetsMap[aliasKey][month]) {
+                  empTargetsMap[aliasKey][month] = existingStaff;
+                }
               }
             });
           });
-          setWeeklyTargets(targetsMap);
-          setStoreWeekRanges(rangesMap);
-          setEmployeeTargets(empTargetsMap);
+          if (!cancelled) {
+            setWeeklyTargets(targetsMap);
+            setStoreWeekRanges(rangesMap);
+            setEmployeeTargets(empTargetsMap);
+          }
         }
       } catch (err) {
-        console.error("Error fetching targets in StoreInsights:", err);
+        if (!cancelled) console.error("Error fetching targets in StoreInsights:", err);
       } finally {
-        setLoadingTargets(false);
+        if (!cancelled) setLoadingTargets(false);
       }
     };
     fetchTargets();
-  }, []);
+    return () => { cancelled = true; };
+  }, [activeTargetYearsKey]);
+
+  const wtdWeekRangesDep = timeframe === "WTD" ? storeWeekRanges : null;
 
   // Fetch performance whenever timeframe or custom dates or branches list changes
   useEffect(() => {
-    const fetchPerformance = async () => {
-      setLoadingPerformance(true);
+    let cancelled = false;
+    let activeAbortController = new AbortController();
+
+    const fetchPerformance = async (silent = false) => {
+      if (!silent) setLoadingPerformance(true);
+      const signal = activeAbortController.signal;
       try {
         const today = new Date();
         const todayStr = getLocalDateString(today);
@@ -2802,6 +2902,7 @@ const StoreInsights = () => {
         };
 
         const tasks = locationIds.map((locId) => async () => {
+          if (cancelled || signal.aborted) return { locId, data: [] };
           let storePeriodStart = periodStart;
           let storePeriodEnd = periodEnd;
           
@@ -2812,11 +2913,12 @@ const StoreInsights = () => {
             storePeriodEnd = wtdRange.end;
           }
 
-          const data = await getPerformanceCached(locId, storePeriodStart, storePeriodEnd);
+          const data = await getPerformanceCached(locId, storePeriodStart, storePeriodEnd, signal);
           return { locId, data };
         });
 
-        const results = await runWithConcurrencyLimit(tasks, 4);
+        const results = await runWithConcurrencyLimit(tasks, 6);
+        if (cancelled) return;
         const map = {};
         results.forEach(r => {
           map[r.locId] = r.data;
@@ -2837,6 +2939,7 @@ const StoreInsights = () => {
         const lyPeriodEnd = shiftDateYear(periodEnd, -1);
 
         const lyTasks = locationIds.map((locId) => async () => {
+          if (cancelled || signal.aborted) return { locId, data: [] };
           let storePeriodStart = lyPeriodStart;
           let storePeriodEnd = lyPeriodEnd;
           
@@ -2847,43 +2950,51 @@ const StoreInsights = () => {
             storePeriodEnd = shiftDateYear(wtdRange.end, -1);
           }
 
-          const data = await getPerformanceCached(locId, storePeriodStart, storePeriodEnd);
+          const data = await getPerformanceCached(locId, storePeriodStart, storePeriodEnd, signal);
           return { locId, data };
         });
 
         runWithConcurrencyLimit(lyTasks, 3).then(lyResults => {
+          if (cancelled) return;
           const lyMap = {};
           lyResults.forEach(r => {
             lyMap[r.locId] = r.data;
           });
           setLyPerformanceData(lyMap);
         }).catch(err => {
-          console.warn("LY background fetch error:", err);
+          if (!cancelled) console.warn("LY background fetch error:", err);
         });
 
       } catch (err) {
-        console.error("Error in fetchPerformance for StoreInsights:", err);
-        setLoadingPerformance(false);
+        if (!cancelled) {
+          console.error("Error in fetchPerformance for StoreInsights:", err);
+          setLoadingPerformance(false);
+        }
       }
     };
 
-    fetchPerformance();
+    fetchPerformance(false);
 
     // Auto-refresh every 5 minutes for real-time data
     // Silent refresh — no loading spinner so the UI doesn't flicker
     const REFRESH_INTERVAL_MS = 5 * 60 * 1000;
     const silentRefresh = async () => {
+      if (cancelled) return;
       // Clear the performance cache so stale entries don't block fresh data
       window.__performanceCache = {};
       try {
-        await fetchPerformance();
+        await fetchPerformance(true);
       } catch {
         // Silently ignore — data stays as-is until next cycle
       }
     };
     const intervalId = setInterval(silentRefresh, REFRESH_INTERVAL_MS);
-    return () => clearInterval(intervalId);
-  }, [timeframe, customStartDate, customEndDate, branches, storeWeekRanges, selectedStreams]);
+    return () => {
+      cancelled = true;
+      activeAbortController.abort();
+      clearInterval(intervalId);
+    };
+  }, [timeframe, customStartDate, customEndDate, branches, wtdWeekRangesDep]);
 
   // Fetch walkins dynamically based on timeframe range
   useEffect(() => {

@@ -1,4 +1,4 @@
-import { Component, useEffect, useState } from 'react';
+import { Component, useCallback, useEffect, useRef, useState } from 'react';
 import { Route, Routes, useNavigate, Navigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import './App.css';
@@ -62,6 +62,7 @@ import ProtectedRoute from './components/ProtectedRoute';
 import PublicRoute from './components/PublicRoute';
 import Header from './components/Header/Header';
 import NotificationPoller from './components/Notification/NotificationPoller';
+import NewYearSplash, { isNewYearCelebrationPeriod } from './components/NewYearSplash/NewYearSplash';
 
 import baseUrl from './api/api';
 
@@ -172,16 +173,30 @@ function App() {
   const dispatch = useDispatch();
   const user = useSelector((state) => state.auth.user);
 
+  const [isNewYearMode] = useState(() => isNewYearCelebrationPeriod());
   const [showSplash, setShowSplash] = useState(true);
   const [splashFade, setSplashFade] = useState(false);
+  const dismissTimerRef = useRef(null);
+
+  const dismissSplash = useCallback(() => {
+    setSplashFade(true);
+    if (dismissTimerRef.current) clearTimeout(dismissTimerRef.current);
+    dismissTimerRef.current = setTimeout(() => setShowSplash(false), 500);
+  }, []);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
+    const duration = isNewYearMode ? 3800 : 2200;
+    let hideTimer;
+    const fadeTimer = setTimeout(() => {
       setSplashFade(true);
-      setTimeout(() => setShowSplash(false), 600);
-    }, 2200);
-    return () => clearTimeout(timer);
-  }, []);
+      hideTimer = setTimeout(() => setShowSplash(false), 600);
+    }, duration);
+    return () => {
+      clearTimeout(fadeTimer);
+      if (hideTimer) clearTimeout(hideTimer);
+      if (dismissTimerRef.current) clearTimeout(dismissTimerRef.current);
+    };
+  }, [isNewYearMode]);
 
   useEffect(() => {
     const token = localStorage.getItem('token');
@@ -308,17 +323,21 @@ function App() {
   return (
     <>
       {showSplash && (
-        <div className={`brynex-splash-overlay ${splashFade ? 'fade-out' : ''}`}>
-          <div className="brynex-splash-logo-container">
-            <div className="brynex-neon-ring" />
-            <img src="/logo.png" className="brynex-splash-logo select-none" alt="Logo" />
+        isNewYearMode ? (
+          <NewYearSplash fadeOut={splashFade} onDismiss={dismissSplash} />
+        ) : (
+          <div className={`brynex-splash-overlay ${splashFade ? 'fade-out' : ''}`}>
+            <div className="brynex-splash-logo-container">
+              <div className="brynex-neon-ring" />
+              <img src="/logo.png" className="brynex-splash-logo select-none" alt="Logo" />
+            </div>
+            <h1 className="brynex-splash-title">BRYNEX ONE</h1>
+            <span className="brynex-splash-subtitle">Brynex Apparel Pvt.Ltd</span>
+            <div className="brynex-splash-progress-track">
+              <div className="brynex-splash-progress-bar" />
+            </div>
           </div>
-          <h1 className="brynex-splash-title">BRYNEX ONE</h1>
-          <span className="brynex-splash-subtitle">Brynex Apparel Pvt.Ltd</span>
-          <div className="brynex-splash-progress-track">
-            <div className="brynex-splash-progress-bar" />
-          </div>
-        </div>
+        )
       )}
       <AppErrorBoundary>
         <Suspense fallback={<div style={{ display: "flex", justifyContent: "center", alignItems: "center", height: "100vh" }}>

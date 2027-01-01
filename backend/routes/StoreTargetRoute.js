@@ -483,7 +483,7 @@ router.post('/', MiddilWare, async (req, res) => {
       return res.status(400).json({ success: false, message: "storeName and month are required" });
     }
 
-    const targetYear = Number(year) || 2026;
+    const targetYear = Number(year) || new Date().getFullYear();
     const cKey = canonStoreKey(storeName);
 
     // Find all existing docs for this month & year that match storeName (exact or canonical)
