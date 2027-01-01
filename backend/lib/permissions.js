@@ -7,6 +7,7 @@ import User from '../model/User.js';
 import {
     areStoresSameBrandAndCity,
     escapeRegex,
+    extractStoreBrand,
     getBrandAwareStoreAliases,
     resolveBranchFromStoreInput,
 } from './storeCanonical.js';
@@ -25,17 +26,7 @@ export const isFullAccessAdmin = (adminRole) => {
 async function findBranchForUser(user) {
     if (!user) return null;
 
-    const locCodeVal = user.locCode || user.LocCode;
-    const locCandidates = (Array.isArray(locCodeVal) ? locCodeVal : [locCodeVal])
-        .flatMap(v => (typeof v === 'string' ? v.split(',') : [v]))
-        .map(v => (v !== undefined && v !== null ? String(v).trim() : ''))
-        .filter(Boolean);
-
-    if (locCandidates.length > 0) {
-        const byLoc = await Branch.findOne({ locCode: { $in: locCandidates } });
-        if (byLoc) return byLoc;
-    }
-
+    // Prefer explicit workingBranch first (brand-safe) because legacy Zorucci users can carry locCode "700" (G-Trivandrum)
     if (user.workingBranch) {
         const wb = String(user.workingBranch).trim();
         const byExact = await Branch.findOne({
@@ -46,6 +37,17 @@ async function findBranchForUser(user) {
         const allBranches = await Branch.find({}).lean();
         const resolved = resolveBranchFromStoreInput(wb, allBranches);
         if (resolved) return resolved;
+    }
+
+    const locCodeVal = user.locCode || user.LocCode;
+    const locCandidates = (Array.isArray(locCodeVal) ? locCodeVal : [locCodeVal])
+        .flatMap(v => (typeof v === 'string' ? v.split(',') : [v]))
+        .map(v => (v !== undefined && v !== null ? String(v).trim() : ''))
+        .filter(Boolean);
+
+    if (locCandidates.length > 0) {
+        const byLoc = await Branch.findOne({ locCode: { $in: locCandidates } });
+        if (byLoc) return byLoc;
     }
 
     return null;
@@ -199,14 +201,19 @@ export const getAccessibleEmployeeIds = async (adminId, storeId = null) => {
     });
 
     // 2. Get users belonging to accessible stores from User collection
+    // Prefer brand-safe workingBranch match first so legacy locCode collisions (e.g. Zorucci users with locCode "700")
+    // never leak into G-Trivandrum or misassign brand access.
     const allUsers = await User.find({});
     const accessibleUsers = allUsers.filter(u => {
+        if (u.workingBranch && String(u.workingBranch).trim()) {
+            if (branches.some(b => isBranchMatchingDeptOrWorkingBranch(b, u.workingBranch))) return true;
+            if (extractStoreBrand(u.workingBranch) !== 'none') return false;
+        }
         const loc = (Array.isArray(u.locCode) ? u.locCode : [u.locCode])
             .flatMap(v => (typeof v === 'string' ? v.split(',') : [v]))
             .map(v => (v !== undefined && v !== null ? String(v).trim() : ''))
             .filter(Boolean);
-        if (loc.some(l => locCodes.includes(l))) return true;
-        return branches.some(b => isBranchMatchingDeptOrWorkingBranch(b, u.workingBranch));
+        return loc.some(l => locCodes.includes(l));
     });
 
     // 3. Get admins associated with accessible stores: trust explicit branches first

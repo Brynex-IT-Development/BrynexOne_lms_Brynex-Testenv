@@ -553,17 +553,21 @@ export const saveWalkin = async (req, res) => {
             const isUser = lookupUser.empID !== undefined;
             if (isUser) {
                 finalStaff = (staff && staff !== '-' && staff !== 'None') ? staff.trim() : lookupUser.username;
-                finalStore = (store && store !== '-' && store !== '') ? store.trim() : lookupUser.workingBranch;
+                const hasExplicitStore = Boolean(store && store !== '-' && store.trim() !== '');
+                finalStore = hasExplicitStore ? store.trim() : lookupUser.workingBranch;
                 finalEmployeeId = lookupUser._id;
 
-                const branch = await Branch.findOne({
-                    $or: [
-                        { locCode: lookupUser.locCode },
-                        { workingBranch: lookupUser.workingBranch }
-                    ]
-                });
-                if (branch) {
-                    finalStoreId = branch._id;
+                // Only derive store/storeId from lookupUser if the request did not explicitly provide store/storeId.
+                // Always prefer workingBranch (brand-safe) over legacy locCode (e.g. Zorucci users with locCode "700").
+                if (!finalStoreId && !hasExplicitStore) {
+                    const allBranches = await Branch.find({}).lean();
+                    const branch =
+                        (lookupUser.workingBranch ? resolveBranchFromStoreInput(lookupUser.workingBranch, allBranches) : null) ||
+                        (lookupUser.locCode ? resolveBranchFromStoreInput(lookupUser.locCode, allBranches) : null);
+                    if (branch) {
+                        finalStoreId = branch._id;
+                        finalStore = branch.workingBranch;
+                    }
                 }
             } else {
                 finalStaff = (staff && staff !== '-' && staff !== 'None') ? staff.trim() : lookupUser.name;
@@ -576,7 +580,8 @@ export const saveWalkin = async (req, res) => {
                         finalStoreId = lookupUser.branches[0]._id;
                     } else if (lookupUser.workingBranch) {
                         finalStore = lookupUser.workingBranch;
-                        const branch = await Branch.findOne({ workingBranch: lookupUser.workingBranch });
+                        const allBranches = await Branch.find({}).lean();
+                        const branch = resolveBranchFromStoreInput(lookupUser.workingBranch, allBranches);
                         if (branch) {
                             finalStoreId = branch._id;
                         }
@@ -588,14 +593,10 @@ export const saveWalkin = async (req, res) => {
             createdBy = req.admin.userId;
         }
 
-        // Resolve storeId from store name if missing
+        // Resolve storeId from store name if missing (brand-safe)
         if (finalStore && finalStore !== '-' && !finalStoreId) {
-            const branch = await Branch.findOne({
-                $or: [
-                    { locCode: finalStore },
-                    { workingBranch: finalStore }
-                ]
-            });
+            const allBranches = await Branch.find({}).lean();
+            const branch = resolveBranchFromStoreInput(finalStore, allBranches);
             if (branch) {
                 finalStoreId = branch._id;
             }
@@ -1011,6 +1012,12 @@ export const saveWalkin = async (req, res) => {
         }
     } catch (error) {
         console.error('Error saving walk-in:', error);
+        if (error?.message && error.message.startsWith('Access denied')) {
+            return res.status(403).json({
+                success: false,
+                message: error.message
+            });
+        }
         return res.status(500).json({
             success: false,
             message: 'Internal server error while saving walk-in',
