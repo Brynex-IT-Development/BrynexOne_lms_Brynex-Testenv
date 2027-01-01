@@ -157,6 +157,7 @@ const normalizeSubCategory = (val, category = '') => {
         }
         if (lower === 'shoe') return 'Shoe';
         if (lower === 'shirt') return 'Shirt';
+        if (lower === 'jewellery' || lower === 'jewelry') return 'Jewellery';
     }
 
     if (catLower === 'dapper squad') {
@@ -177,6 +178,7 @@ const normalizeSubCategory = (val, category = '') => {
         }
         if (lower === 'shoe') return 'Shoe';
         if (lower === 'shirt') return 'Shirt';
+        if (lower === 'jewellery' || lower === 'jewelry') return 'Jewellery';
     }
 
     if (catLower === 'product') {
@@ -194,10 +196,12 @@ const normalizeSubCategory = (val, category = '') => {
         }
         if (lower === 'shoe') return 'Shoe';
         if (lower === 'shirt') return 'Shirt';
+        if (lower === 'jewellery' || lower === 'jewelry') return 'Jewellery';
     }
 
     if (lower === 'shoe') return 'Shoe';
     if (lower === 'shirt') return 'Shirt';
+    if (lower === 'jewellery' || lower === 'jewelry') return 'Jewellery';
 
     return val.replace(/\b\w/g, c => c.toUpperCase());
 };
@@ -278,6 +282,7 @@ const STANDARD_COLOURS = [
 const SALES_SUBCATEGORIES = new Set([
     'Shoe',
     'Shirt',
+    'Jewellery',
     'Select Sub Category',
     'Select sub category'
 ]);
@@ -1337,6 +1342,51 @@ const sortStoresGThenZ = (a, b) => {
                                                     </div>
                                                 </>
                                             )}
+
+                                            {((formData.subCategory || '').toLowerCase().trim() === 'jewellery') && (
+                                                <>
+                                                    <div className="col-span-12 md:col-span-3">
+                                                        <label className="block text-xs font-semibold text-gray-700 mb-1.5">
+                                                            Colour<span className="text-red-500">*</span>
+                                                        </label>
+                                                        <input
+                                                            type="text"
+                                                            name="lossColour"
+                                                            required
+                                                            placeholder="Enter Colour"
+                                                            value={formData.lossColour || ''}
+                                                            onChange={handleInputChange}
+                                                            className="w-full h-11 border border-gray-200 rounded-lg px-3.5 text-sm focus:outline-none focus:ring-1 focus:ring-gray-400 text-gray-800 bg-white font-semibold"
+                                                        />
+                                                    </div>
+                                                    <div className="col-span-12 md:col-span-3">
+                                                        <label className="block text-xs font-semibold text-gray-700 mb-1.5">
+                                                            Price <span className="text-gray-400 font-normal">(Optional)</span>
+                                                        </label>
+                                                        <input
+                                                            type="text"
+                                                            name="lossSalesPrice"
+                                                            placeholder="Enter Price"
+                                                            value={formData.lossSalesPrice || ''}
+                                                            onChange={handleInputChange}
+                                                            className="w-full h-11 border border-gray-200 rounded-lg px-3.5 text-sm focus:outline-none focus:ring-1 focus:ring-gray-400 text-gray-800 bg-white font-semibold"
+                                                        />
+                                                    </div>
+                                                    <div className="col-span-12">
+                                                        <label className="block text-xs font-semibold text-gray-700 mb-1.5">
+                                                            Note <span className="text-red-500">*</span>
+                                                        </label>
+                                                        <textarea required
+                                                            name="lossNote"
+                                                            rows={1}
+                                                            placeholder="Product Category / Item Name"
+                                                            value={formData.lossNote || ''}
+                                                            onChange={handleInputChange}
+                                                            className="w-full h-11 border border-gray-200 rounded-lg px-3.5 py-2.5 text-sm focus:outline-none focus:ring-1 focus:ring-gray-400 text-gray-800 bg-white placeholder-gray-300 resize-none font-semibold"
+                                                        />
+                                                    </div>
+                                                </>
+                                            )}
                                         </>
                                     )}
                                 </>
@@ -1484,8 +1534,8 @@ const sortStoresGThenZ = (a, b) => {
                                                 </div>
                                             </div>
 
-                                            {/* Note box when subCategory is selected (shoe or shirt) */}
-                                            {((formData.subCategory || '').toLowerCase().trim() === 'shoe' || (formData.subCategory || '').toLowerCase().trim() === 'shirt') && (
+                                            {/* Note box when subCategory is selected (shoe, shirt, or jewellery) */}
+                                            {['shoe', 'shirt', 'jewellery'].includes((formData.subCategory || '').toLowerCase().trim()) && (
                                                 <div className="col-span-12 md:col-span-9">
                                                     <label className="block text-xs font-semibold text-gray-700 mb-1.5">
                                                         Note <span className="text-red-500">*</span>
@@ -1911,6 +1961,51 @@ const sortStoresGThenZ = (a, b) => {
                                                                 </svg>
                                                             </div>
                                                         </div>
+                                                    </div>
+                                                    <div className="col-span-12 md:col-span-3">
+                                                        <label className="block text-xs font-semibold text-gray-700 mb-1.5">
+                                                            Price <span className="text-gray-400 font-normal">(Optional)</span>
+                                                        </label>
+                                                        <input
+                                                            type="text"
+                                                            name="lossSalesPrice"
+                                                            placeholder="Enter Price"
+                                                            value={formData.lossSalesPrice || ''}
+                                                            onChange={handleInputChange}
+                                                            className="w-full h-11 border border-gray-200 rounded-lg px-3.5 text-sm focus:outline-none focus:ring-1 focus:ring-gray-400 text-gray-800 bg-white font-semibold"
+                                                        />
+                                                    </div>
+                                                    <div className="col-span-12">
+                                                        <label className="block text-xs font-semibold text-gray-700 mb-1.5">
+                                                            Note <span className="text-red-500">*</span>
+                                                        </label>
+                                                        <textarea required
+                                                            name="lossNote"
+                                                            rows={1}
+                                                            placeholder="Product Category / Item Name"
+                                                            value={formData.lossNote || ''}
+                                                            onChange={handleInputChange}
+                                                            className="w-full h-11 border border-gray-200 rounded-lg px-3.5 py-2.5 text-sm focus:outline-none focus:ring-1 focus:ring-gray-400 text-gray-800 bg-white placeholder-gray-300 resize-none font-semibold"
+                                                        />
+                                                    </div>
+                                                </>
+                                            )}
+
+                                            {((formData.subCategory || '').toLowerCase().trim() === 'jewellery') && (
+                                                <>
+                                                    <div className="col-span-12 md:col-span-3">
+                                                        <label className="block text-xs font-semibold text-gray-700 mb-1.5">
+                                                            Colour<span className="text-red-500">*</span>
+                                                        </label>
+                                                        <input
+                                                            type="text"
+                                                            name="lossColour"
+                                                            required
+                                                            placeholder="Enter Colour"
+                                                            value={formData.lossColour || ''}
+                                                            onChange={handleInputChange}
+                                                            className="w-full h-11 border border-gray-200 rounded-lg px-3.5 text-sm focus:outline-none focus:ring-1 focus:ring-gray-400 text-gray-800 bg-white font-semibold"
+                                                        />
                                                     </div>
                                                     <div className="col-span-12 md:col-span-3">
                                                         <label className="block text-xs font-semibold text-gray-700 mb-1.5">
@@ -3005,7 +3100,7 @@ const sortStoresGThenZ = (a, b) => {
                         alert('Please enter a Colour.');
                         return;
                     }
-                    if (!formData.lossSize || formData.lossSize === '') {
+                    if (subCatLower !== 'jewellery' && (!formData.lossSize || formData.lossSize === '')) {
                         alert('Please select a Size.');
                         return;
                     }
@@ -3359,13 +3454,12 @@ const sortStoresGThenZ = (a, b) => {
 
     const getSubCategoryOptions = () => {
         if (formData.status === 'Loss') {
+            const salesSubCategories = isBridesBerryStore(formData.store, formData.storeId)
+                ? ['Select Sub Category', 'Shoe', 'Jewellery']
+                : ['Select Sub Category', 'Shoe', 'Shirt'];
             if (formData.category === 'Product') {
                 if (isSalesProductType(formData.lossProductType)) {
-                    return [
-                        'Select Sub Category',
-                        'Shoe',
-                        'Shirt'
-                    ];
+                    return salesSubCategories;
                 } else {
                     return [
                         'Select Reason',
@@ -3380,11 +3474,7 @@ const sortStoresGThenZ = (a, b) => {
             }
             if (formData.category === 'Enquiry') {
                 if (isSalesProductType(formData.lossProductType)) {
-                    return [
-                        'Select Sub Category',
-                        'Shoe',
-                        'Shirt'
-                    ];
+                    return salesSubCategories;
                 } else {
                     return [
                         'Select Reason',
@@ -3395,11 +3485,7 @@ const sortStoresGThenZ = (a, b) => {
             }
             if (formData.category === 'Dapper Squad') {
                 if (isSalesProductType(formData.lossProductType)) {
-                    return [
-                        'Select Sub Category',
-                        'Shoe',
-                        'Shirt'
-                    ];
+                    return salesSubCategories;
                 } else {
                     return [
                         'Select Reason',
