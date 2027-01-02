@@ -101,6 +101,10 @@ const options = {
             {
                 name: "External Integration",
                 description: "Comprehensive data exchange APIs for external companion projects and systems. Exposes deep 360-degree aggregated records on an employee basis (/api/external/employee-overview) and store/branch basis (/api/external/store-overview)."
+            },
+            {
+                name: "Quality Control",
+                description: "Quality Control (QC) checklist APIs for the BrynexOne Android/Flutter app. Fetches Pre Check (deliveryDate = date + 3 days) and Post Check (returnedDate = date) bookings from Rootments POS, saves 10-point inspection checklists and remarks in MongoDB, and powers Pending/Completed views and QC reports."
             }
         ]
     },

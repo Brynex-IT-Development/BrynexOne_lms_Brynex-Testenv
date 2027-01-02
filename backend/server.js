@@ -903,6 +903,10 @@ app.use('/api/google-form', GoogleFormRouter)
 import GoogleReviewRouter from './routes/GoogleReviewRoute.js';
 app.use('/api/google-reviews', GoogleReviewRouter)
 
+// Quality Control (QC) Checklist Routes
+import QualityCheckRouter from './routes/QualityCheckRoute.js';
+app.use('/api/qc', QualityCheckRouter)
+
 console.log(new Date());
 
 cron.schedule("30 18 * * *", async () => {

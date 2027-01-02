@@ -395,6 +395,15 @@ export const flutterLogin = async (req, res) => {
         workingBranch = adminUser.branches.map(b => b.workingBranch).filter(Boolean).join(', ') || adminUser.branches[0].workingBranch;
       }
 
+      const adminLocCode = Array.isArray(adminUser.branches) && adminUser.branches.length > 0
+        ? (adminUser.branches[0]?.locCode || '')
+        : '';
+      const { resolveQcBrand } = await import('../model/QualityCheck.js');
+      const adminBrand = resolveQcBrand({
+        locCode: adminLocCode,
+        workingBranch: adminUser.branches?.[0]?.workingBranch || workingBranch,
+      });
+
       const userResponsePayload = {
         id: adminUser._id,
         username: adminUser.name,
@@ -404,6 +413,8 @@ export const flutterLogin = async (req, res) => {
         role: adminUser.role,
         designation: userDesignation,
         workingBranch: workingBranch,
+        locCode: adminLocCode,
+        brand: adminBrand,
         branches: branchesPayload,
         assignedClusters: clustersPayload,
         source: 'admin',
@@ -606,6 +617,42 @@ export const flutterLogin = async (req, res) => {
       { expiresIn: '30d' }
     );
 
+    // Resolve canonical locCode for the employee (handles string, number, array, or branch lookup fallback)
+    let resolvedLocCode = '';
+    if (Array.isArray(user.locCode) && user.locCode.length > 0) {
+      resolvedLocCode = String(user.locCode[0] || '').trim();
+    } else if (user.locCode !== undefined && user.locCode !== null) {
+      resolvedLocCode = String(user.locCode).trim();
+    }
+    if ((!resolvedLocCode || resolvedLocCode === '1') && user.workingBranch) {
+      const escapedBranch = String(user.workingBranch).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const matchedBranch = await Branch.findOne({
+        workingBranch: { $regex: `^${escapedBranch}$`, $options: 'i' }
+      }).select('locCode').lean();
+      if (matchedBranch?.locCode) {
+        resolvedLocCode = String(matchedBranch.locCode).trim();
+      }
+    }
+
+    const { resolveQcBrand } = await import('../model/QualityCheck.js');
+    const resolvedBrand = resolveQcBrand({
+      locCode: resolvedLocCode,
+      workingBranch: user.workingBranch,
+    });
+
+    const employeeUserPayload = {
+      id: user._id,
+      username: user.username,
+      name: user.username,
+      email: user.email,
+      empID: user.empID,
+      designation: user.designation,
+      workingBranch: user.workingBranch,
+      locCode: resolvedLocCode,
+      brand: resolvedBrand,
+      source: user.source,
+    };
+
     try {
       const { detectDeviceInfo, getLocationFromIP } = await import('../utils/deviceDetection.js');
       const userAgent = req.headers['user-agent'] || 'Unknown';
@@ -630,32 +677,14 @@ export const flutterLogin = async (req, res) => {
         message: 'Flutter login successful',
         token,
         sessionId: loginSession._id,
-        user: {
-          id: user._id,
-          username: user.username,
-          name: user.username,
-          email: user.email,
-          empID: user.empID,
-          designation: user.designation,
-          workingBranch: user.workingBranch,
-          source: user.source,
-        },
+        user: employeeUserPayload,
       });
     } catch (trackingError) {
       console.error('Error tracking flutter login:', trackingError);
       return res.status(200).json({
         message: 'Flutter login successful',
         token,
-        user: {
-          id: user._id,
-          username: user.username,
-          name: user.username,
-          email: user.email,
-          empID: user.empID,
-          designation: user.designation,
-          workingBranch: user.workingBranch,
-          source: user.source,
-        },
+        user: employeeUserPayload,
       });
     }
   } catch (error) {
